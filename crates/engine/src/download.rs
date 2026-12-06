@@ -735,7 +735,7 @@ mod mirror_tests {
         let part = part_path(&dest);
         let state_path = append_ext(&dest, "swiftdl");
         std::fs::write(&dest, b"existing").unwrap();
-        let req = Request { url, dest: dest.clone(), connections: 2, headers: Default::default(), restart: true, mirrors: vec![] };
+        let req = Request { url, dest: dest.clone(), connections: 2, headers: Default::default(), restart: true, mirrors: vec![], post_body: None };
         let client = build_client().unwrap();
         let result = run(&client, &req, Arc::new(Progress::default()), CancellationToken::new(), Arc::new(SpeedLimiter::new(0))).await;
         assert!(result.is_err());
@@ -766,7 +766,7 @@ mod mirror_tests {
         partial[..4000].copy_from_slice(&data[..4000]);
         std::fs::write(&part, &partial).unwrap();
         SavedState { url: url.clone(), size: data.len() as u64, etag: None, last_modified: None, segments: vec![(4000, data.len() as u64)] }.save(&state_path).unwrap();
-        let req = Request { url: url.clone(), dest: dest.clone(), connections: 2, headers: Default::default(), restart: false, mirrors: vec![] };
+        let req = Request { url: url.clone(), dest: dest.clone(), connections: 2, headers: Default::default(), restart: false, mirrors: vec![], post_body: None };
         let client = build_client().unwrap();
         let outcome = run(&client, &req, Arc::new(Progress::default()), CancellationToken::new(), Arc::new(SpeedLimiter::new(0))).await.unwrap();
         assert_eq!(outcome, Outcome::Completed);

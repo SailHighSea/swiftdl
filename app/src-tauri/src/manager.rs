@@ -560,7 +560,7 @@ impl DownloadManager {
         if !(url.starts_with("http://") || url.starts_with("https://") || url.starts_with("ftp://") || url.starts_with("magnet:")) {
             return Err("Only http, https, ftp and magnet links".into());
         }
-        let inc = Incoming { url: url.to_string(), filename: None, referrer: None, cookies: None, user_agent: None, qualities: None, pick: None };
+        let inc = Incoming { url: url.to_string(), filename: None, referrer: None, cookies: None, user_agent: None, qualities: None, pick: None, method: None, body: None, content_type: None };
         let quality = match quality.unwrap_or("high") {
             q @ ("high" | "best" | "audio") => q.to_string(),
             other => return Err(format!("Unknown quality \"{other}\": use high, best or audio")),

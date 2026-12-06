@@ -40,7 +40,7 @@ pub async fn probe_url(m: Mgr<'_>, url: String, headers: Vec<(String, String)>, 
     // the name the browser saw is all we know until it starts.
     if crate::manager::post_body(&headers).is_some() {
         let filename = filename.filter(|f| !f.trim().is_empty()).unwrap_or_else(|| "download.bin".into());
-        let category = category_for(&filename).to_string();
+        let category = m.category(&filename);
         return Ok(ProbeInfo { dir: m.default_dir(&category), filename, size: None, resumable: false, category });
     }
     if crate::media::is_spotify(url.trim()) {

@@ -7,6 +7,10 @@ uses [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- Merged upstream SwiftDL 0.5.1 to 0.6.5: AI assistant (MCP) and phone QR connections, video subtitles, SponsorBlock
+  and embedded info, editable categories, expired links that continue, named queues, a daily start window, Start over,
+  filtering files found on a page, an extension connection check, no browser Save As box beside SwiftDL's window,
+  and a movable video button. Upstream's separate "Start with the computer" setting is still left out.
 - The in-page "Download video" button has a close (×) button that hides it until the
   page is reloaded.
 
