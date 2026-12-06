@@ -56,7 +56,16 @@ fn handle(msg: &[u8]) -> Value {
     };
     match v["type"].as_str() {
         Some("ping") => json!({ "ok": true, "version": env!("CARGO_PKG_VERSION") }),
-        Some("download") if v["url"].is_string() => reply(send_download(msg)),
+        Some("download") if v["url"].is_string() => match refused(&v) {
+            // The site won't give SwiftDL this file: say so, and the extension
+            // lets the browser keep (and finish) its own download.
+            Some(why) => json!({ "ok": false, "error": why }),
+            // The app's local API first, when it is switched on: it also
+            // reaches an app running as administrator, which handing the
+            // download to a new process can't (#16).
+            None if via_local_api(&v) => json!({ "ok": true }),
+            None => reply(send_download(msg)),
+        },
         Some("show") => reply(launch_app(&[])),
         // The quality menu opened on a video: start looking it up now.
         Some("prepare") if v["url"].is_string() => reply(launch_app(&["--prepare", &URL_SAFE_NO_PAD.encode(msg)])),
@@ -86,9 +95,87 @@ fn send_download(msg: &[u8]) -> io::Result<()> {
     launch_app(&["--add-file", &path.to_string_lossy()])
 }
 
+/// Asks the site for the file the way SwiftDL would. Returns why not, when the
+/// site refuses (403, a sign-in page...): then the browser should keep the
+/// download. Network trouble and slow answers are not refusals; the app deals
+/// with those.
+fn refused(v: &Value) -> Option<String> {
+    let inc: crate::manager::Incoming = serde_json::from_value(v.clone()).ok()?;
+    let plain = inc.url.starts_with("http") && !inc.method.as_deref().is_some_and(|m| m.eq_ignore_ascii_case("POST")) && !crate::media::is_media_url(&inc.url) && !crate::torrent::is_torrent(&inc.url, inc.filename.as_deref());
+    if !plain {
+        return None;
+    }
+    let headers = crate::manager::to_header_map(&inc.headers());
+    let probe = async {
+        let client = swiftdl_engine::build_client().ok()?;
+        tokio::time::timeout(std::time::Duration::from_secs(8), swiftdl_engine::probe(&client, &inc.url, &headers)).await.ok()
+    };
+    let result = tauri::async_runtime::block_on(probe)?;
+    let err = format!("{:#}", result.err()?);
+    (err.starts_with("server returned") || err.starts_with("This link opens a web page")).then(|| format!("{err}. The browser keeps this download."))
+}
+
+/// Hands a download to the running app through its local API, if that is
+/// switched on. False when it is off, or the app didn't take it.
+fn via_local_api(download: &Value) -> bool {
+    let Ok(raw) = std::fs::read(crate::browser::data_dir().join("settings.json")) else { return false };
+    let Ok(s) = serde_json::from_slice::<crate::settings::Settings>(&raw) else { return false };
+    s.api_enabled && !s.api_secret.is_empty() && post_download(s.api_port, &s.api_secret, download)
+}
+
+fn post_download(port: u16, secret: &str, download: &Value) -> bool {
+    use std::net::{SocketAddr, TcpStream};
+    use std::time::Duration;
+    let body = json!({ "jsonrpc": "2.0", "id": 1, "method": "swiftdl.download", "params": [format!("token:{secret}"), download] }).to_string();
+    let Ok(mut conn) = TcpStream::connect_timeout(&SocketAddr::from(([127, 0, 0, 1], port)), Duration::from_secs(2)) else { return false };
+    let _ = conn.set_read_timeout(Some(Duration::from_secs(5)));
+    let request = format!(
+        "POST /jsonrpc HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    if conn.write_all(request.as_bytes()).is_err() {
+        return false;
+    }
+    let mut answer = String::new();
+    let _ = conn.read_to_string(&mut answer);
+    answer.split("\r\n\r\n").nth(1).and_then(|b| serde_json::from_str::<Value>(b).ok()).is_some_and(|v| v["result"] == "OK")
+}
+
+#[cfg(test)]
+mod api_tests {
+    use super::post_download;
+    use crate::manager::Item;
+    use serde_json::{Value, json};
+    use std::sync::{Arc, Mutex};
+
+    struct Taker(Mutex<Vec<Value>>);
+    impl crate::rpc::Backend for Taker {
+        fn items(&self) -> Vec<Item> { vec![] }
+        fn add(&self, _: &str, _: Option<&str>, _: Option<&str>) -> Result<u64, String> { Ok(1) }
+        fn pause(&self, _: u64) {}
+        fn resume(&self, _: u64) {}
+        fn remove(&self, _: u64) {}
+        fn hand_over(&self, d: Value) -> Result<(), String> {
+            self.0.lock().unwrap().push(d);
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn hands_a_download_to_the_running_app_through_its_port() {
+        let taker = Arc::new(Taker(Mutex::new(vec![])));
+        let port = crate::rpc::serve("127.0.0.1:0", taker.clone(), "s3cret".into(), false).unwrap();
+        let download = json!({ "type": "download", "url": "https://a.example/x.zip" });
+        assert!(!post_download(port, "wrong", &download), "the secret must match");
+        assert!(post_download(port, "s3cret", &download));
+        assert_eq!(taker.0.lock().unwrap()[0]["url"], "https://a.example/x.zip");
+        assert!(!post_download(1, "s3cret", &download), "nothing listening");
+    }
+}
+
 /// Starts the app with `args`. If it is already open, the single-instance
 /// plugin forwards the args to that window and this new process exits.
-fn launch_app(args: &[&str]) -> io::Result<()> {
+pub fn launch_app(args: &[&str]) -> io::Result<()> {
     let mut cmd = Command::new(std::env::current_exe()?);
     cmd.args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     #[cfg(windows)]
@@ -271,4 +358,66 @@ pub fn parse_add_arg(args: &[String]) -> Option<crate::manager::Incoming> {
     let i = args.iter().position(|a| a == "--add")?;
     let raw = URL_SAFE_NO_PAD.decode(args.get(i + 1)?).ok()?;
     serde_json::from_slice(&raw).ok()
+}
+
+#[cfg(test)]
+mod refusal_tests {
+    use super::refused;
+    use std::io::{Read, Write};
+
+    /// A server that answers every request with `reply`.
+    fn serve(reply: &'static str) -> String {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for mut s in listener.incoming().flatten() {
+                let mut buf = [0u8; 2048];
+                let _ = s.read(&mut buf);
+                let _ = s.write_all(reply.as_bytes());
+            }
+        });
+        format!("http://127.0.0.1:{port}/file.zip")
+    }
+
+    fn ask(url: &str) -> Option<String> {
+        refused(&serde_json::json!({ "type": "download", "url": url }))
+    }
+
+    #[test]
+    fn the_browser_keeps_what_the_site_refuses() {
+        let forbidden = serve("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        assert!(ask(&forbidden).unwrap().contains("403"));
+        let page = serve("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 2\r\nConnection: close\r\n\r\nhi");
+        assert!(ask(&page).unwrap().contains("web page"));
+        let file = serve("HTTP/1.1 206 Partial Content\r\nContent-Type: application/zip\r\nContent-Range: bytes 0-0/1000\r\nContent-Length: 1\r\nConnection: close\r\n\r\nx");
+        assert_eq!(ask(&file), None, "a working link is taken over");
+        assert_eq!(ask("http://127.0.0.1:1/unreachable.zip"), None, "no answer is not a refusal");
+        assert_eq!(ask("https://www.youtube.com/watch?v=abc"), None, "video pages go through yt-dlp");
+    }
+}
+
+#[cfg(test)]
+mod bind_tests {
+    use std::io::{Read, Write};
+
+    #[test]
+    fn downloads_go_out_from_the_chosen_address_only() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for mut s in listener.incoming().flatten() {
+                let mut buf = [0u8; 1024];
+                let _ = s.read(&mut buf);
+                let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nhi");
+            }
+        });
+        let url = format!("http://127.0.0.1:{port}/");
+        let get = |bind: &str| {
+            let client = swiftdl_engine::build_client_opts("", bind).unwrap();
+            tauri::async_runtime::block_on(async { client.get(&url).send().await.map(|r| r.status().as_u16()) })
+        };
+        assert_eq!(get("127.0.0.1").unwrap(), 200, "an address this PC has works");
+        assert!(get("192.0.2.1").is_err(), "an address this PC doesn't have fails, like a dropped VPN");
+        assert_eq!(get("").unwrap(), 200, "empty means any");
+    }
 }

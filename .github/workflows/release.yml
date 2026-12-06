@@ -225,6 +225,20 @@ jobs:
           releaseId: ${{ needs.create-release.outputs.id }}
           args: ${{ matrix.installer }}
 
+      # Apps already installed pick their Windows installer as the first file ending
+      # in "-setup.exe", so the ARM64 one must not end that way: an x64 PC given it
+      # sees "This app can't run on your PC".
+      - name: Rename the ARM64 installer
+        if: matrix.platform == 'windows-11-arm'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases/${{ needs.create-release.outputs.id }}/assets" --paginate \
+            --jq '.[] | select(.name | endswith("_arm64-setup.exe")) | "\(.id) \(.name)"' | while read -r id name; do
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/assets/$id" -f name="${name%-setup.exe}_installer.exe"
+          done
+
   extension:
     needs: create-release
     if: needs.create-release.outputs.skip != 'true'
@@ -244,7 +258,7 @@ jobs:
           # The Firefox add-on: the same files with Firefox's manifest
           # (keep in step with app/src-tauri/build.rs).
           cp -r extension firefox
-          jq 'del(.key) | .background = {scripts: ["background.js"]}
+          jq 'del(.key) | .background = {scripts: ["background.js"]} | .permissions += ["webRequestBlocking"]
               | .browser_specific_settings = {gecko: {id: "swiftdl@sailhighsea", strict_min_version: "140.0",
                   data_collection_permissions: {required: ["none"]}}}' \
             extension/manifest.json > firefox/manifest.json
@@ -270,3 +284,20 @@ jobs:
             fi
           fi
           gh release upload "$TAG" swiftdl-extension.zip swiftdl-firefox.xpi --clobber
+
+  checksums:
+    needs: [create-release, app, extension]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish SHA-256 checksums for release assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p release-assets
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir release-assets --skip-existing
+          rm -f release-assets/SHA256SUMS.txt
+          test -f release-assets/swiftdl-extension.zip
+          test -f release-assets/swiftdl-firefox.xpi
+          ls release-assets/SwiftDL_* >/dev/null 2>&1
+          (cd release-assets && LC_ALL=C sha256sum -- * > ../SHA256SUMS.txt)
+          gh release upload "$TAG" SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --clobber

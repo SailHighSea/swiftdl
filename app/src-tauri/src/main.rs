@@ -10,6 +10,15 @@ mod media;
 mod native_host;
 mod settings;
 mod torrent;
+mod batch;
+mod debrid;
+mod extract;
+mod ftp;
+mod rpc;
+mod phone;
+mod mcp;
+mod grabber;
+mod metalink;
 mod stream;
 mod updater;
 mod windows;
@@ -28,18 +37,30 @@ pub fn show_main_window(app: &AppHandle) {
     }
 }
 
+/// Sets the main window's interface size, in percent (80-160).
+pub fn main_zoom(app: &AppHandle, percent: u32) {
+    let pct = if (80..=160).contains(&percent) { percent } else { 100 };
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.set_zoom(f64::from(pct) / 100.0);
+    }
+}
+
 /// SwiftDL lives in the tray like IDM: closing the main window keeps
 /// downloads (and browser integration) running.
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", "Open SwiftDL", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit SwiftDL", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open, &PredefinedMenuItem::separator(app)?, &quit])?;
+    let nolimit = tauri::menu::CheckMenuItem::with_id(app, "nolimit", "Ignore speed limit", true, false, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&open, &nolimit, &PredefinedMenuItem::separator(app)?, &quit])?;
     let mut tray = TrayIconBuilder::with_id("main").tooltip("SwiftDL").menu(&menu).show_menu_on_left_click(false);
     if let Some(icon) = app.default_window_icon() {
         tray = tray.icon(icon.clone());
     }
     tray.on_menu_event(|app, event| match event.id().as_ref() {
         "open" => show_main_window(app),
+        "nolimit" => {
+            app.state::<Arc<DownloadManager>>().toggle_limit();
+        }
         "quit" => {
             app.state::<Arc<DownloadManager>>().save();
             app.exit(0);
@@ -61,6 +82,11 @@ fn main() {
         native_host::run();
         return;
     }
+    // Started by an AI assistant as its MCP server.
+    if mcp::is_mcp_launch(&args) {
+        mcp::run();
+        return;
+    }
     applog::install_panic_hook();
     // A portable copy keeps the web view's data beside it too.
     if let Some(dir) = browser::portable_dir() {
@@ -76,7 +102,7 @@ fn main() {
                 app.state::<Arc<DownloadManager>>().prepare(&inc);
             } else if let Some(inc) = native_host::parse_add_arg(&args).or_else(|| torrent::parse_open_arg(&args)) {
                 app.state::<Arc<DownloadManager>>().incoming(inc);
-            } else {
+            } else if !args.iter().any(|a| a == autostart::HIDDEN_ARG) {
                 show_main_window(app);
             }
         }))
@@ -106,6 +132,7 @@ fn main() {
             if let Some(main) = app.get_webview_window("main") {
                 windows::polish(&main);
             }
+            main_zoom(app.handle(), mgr.settings().ui_scale);
             let tray_ok = match build_tray(app.handle()) {
                 Ok(()) => true,
                 Err(e) => {
@@ -114,6 +141,7 @@ fn main() {
                 }
             };
             mgr.start_ticker();
+            rpc::start(&mgr);
             // Launched by the browser extension: show only the small
             // download window, like IDM. Started at sign-in: stay in the
             // tray. Otherwise open the main window.
@@ -131,6 +159,11 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::get_state,
+            commands::set_zoom,
+            commands::phone_link,
+            commands::connect_phone,
+            commands::restart_app,
+            commands::ai_setup,
             commands::probe_url,
             commands::probe_media,
             commands::tools_status,
@@ -139,6 +172,16 @@ fn main() {
             commands::check_tools_update,
             commands::update_tools,
             commands::probe_note,
+            commands::add_links,
+            commands::is_playlist_url,
+            commands::probe_playlist,
+            commands::add_playlist,
+            commands::set_url,
+            commands::grab_page,
+            commands::add_metalink,
+            commands::download_next,
+            commands::set_queue,
+            commands::open_in_browser,
             commands::is_media_url,
             commands::is_torrent_url,
             commands::probe_torrent,
@@ -147,6 +190,7 @@ fn main() {
             commands::add_download,
             commands::pause,
             commands::resume,
+            commands::restart,
             commands::remove,
             commands::open_file,
             commands::open_folder,

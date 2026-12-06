@@ -6,13 +6,28 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- Merged upstream SwiftDL 0.5.1 to 0.6.5: AI assistant (MCP) and phone QR connections, video subtitles, SponsorBlock
+  and embedded info, editable categories, expired links that continue, named queues, a daily start window, Start over,
+  filtering files found on a page, an extension connection check, no browser Save As box beside SwiftDL's window,
+  and a movable video button. Upstream's separate "Start with the computer" setting is still left out.
+- The in-page "Download video" button has a close (×) button that hides it until the
+  page is reloaded.
+
 ### Fixed
+- The Cancel and Save buttons are shown on the About tab again, so the update
+  and debug-log switches there can be saved.
 - Pasting or typing a video-site link (YouTube etc.) in New download no longer
   freezes the dialog; the quality window now opens.
 - The "Download video" button on a YouTube watch page always downloads that
   page's video, not an "up next" video linked near the player.
 
 ### Added
+- Merged upstream SwiftDL 0.4.3 and 0.5.0: Mirrors field in New download, the browser's own download box no longer
+  shows beside SwiftDL's window, the extension can connect through a port, connection count fix, Linux
+  window focus and save-folder fixes, and a macOS yt-dlp fix (see the entries below). Upstream's separate
+  "Start with the computer" setting is left out: this build keeps its own start-at-sign-in setting, off by default.
+- Merged upstream SwiftDL 0.4.2: ftp:// and Metalink/mirror downloads, SHA-256 check, archive unpacking, proxies, debrid services, site grabber, YouTube playlists, HDR quality, skip-the-video-window setting, queue order, aria2-compatible API and web remote, the Windows ARM64 installer fix (see the 0.4.x entries below).
 - The video button's quality menu on YouTube and streams has a **More options…**
   row that opens SwiftDL's New download window with every choice (video and
   audio stream, codec, container, subtitles) instead of a fixed quality.
@@ -46,6 +61,201 @@ uses [Semantic Versioning](https://semver.org/).
   "Form (POST) downloads" switch in the extension popup turns this off so the
   browser handles them; the per-site switch already skips a whole site.
 - Show in folder on the download-complete window now closes the window.
+
+## [0.6.5] - 2026-12-05
+
+### Added
+- Check the browser extension's connection and see whether the last handoff reached SwiftDL or returned to the browser.
+- Publish SHA-256 checksums for release assets.
+- Filter files found on a page by name or address and see how many are selected.
+- Set a daily time window for starting queued downloads.
+- Create named download queues with their own concurrency limits.
+- Restart errored file downloads from scratch with **Start over** when saved progress cannot be resumed.
+
+### Fixed
+- Reject incorrect byte ranges and preserve partial downloads when saved progress no longer matches the file, the server stops supporting resume, or the destination becomes occupied.
+
+### Changed
+- Drag the video download button out of the way when it covers a site control (#31).
+
+## [0.6.2] - 2026-12-01
+
+### Fixed
+- With "Ask where to save each file" on, Chrome, Edge, Brave and other
+  Chromium browsers showed their Save As box next to SwiftDL's window. The
+  extension now takes the download before the browser shows that box.
+- Firefox, set to ask where to save files, showed its save box too. The
+  add-on now stops a file's response as it arrives and hands it to SwiftDL,
+  so the box never opens and the page you were on stays put.
+
+## [0.6.1] - 2026-11-30
+
+### Fixed
+- The app froze on every "Start download" in 0.6.0, on all systems (#32).
+
+## [0.6.0] - 2026-11-29
+
+### Added
+- **Connect an AI assistant** (Settings → Browser): SwiftDL is an MCP server,
+  so Claude and other assistants can add downloads ("download this video as
+  audio") and check, pause and resume them. Settings shows the line to paste
+  into Claude Code and the config for Claude Desktop. Videos added this way
+  start at once at the quality asked for, without a window.
+- **Connect your phone** (Settings → Browser): one button turns on the
+  connection and shows a QR code. Scan it on the same Wi-Fi and the phone
+  opens SwiftDL's remote page already signed in: send links to the PC, and
+  follow, pause and resume downloads.
+- **Video extras** (Settings → General): subtitles in the languages you list,
+  embedded in the video; SponsorBlock, to mark sponsor reads as chapters or
+  cut them out; and the title, channel, chapters and thumbnail saved into the
+  file (on by default). They're added after the video is downloaded, so a
+  problem with one never fails the download.
+- **Expired links continue automatically.** When a paused or failed download's
+  link has expired, clicking the download on the website again continues it
+  from where it stopped, with the new link and the browser's fresh cookies,
+  instead of starting a new download. It only does this when the new link is
+  the same file: the same size and server version (ETag or Last-Modified), or,
+  without those, also the same name. A download that fails because its link
+  expired now says so, and says what to do.
+- **Edit the categories** (#30): Settings → General → Categories sets each
+  category's folder (a name inside the download folder, a full path anywhere,
+  or empty for the download folder itself) and its file types. Typing a file
+  type into one category takes it out of the others.
+
+## [0.5.2] - 2026-11-29
+
+### Fixed
+- **The update banner's buttons didn't respond when the download list was
+  empty** (#20). The empty-list message covered them.
+- **Taskbar progress showed only on the main window** (#28). Each download's
+  own window now shows that download's progress on its taskbar button too, so
+  it's there when the main window is closed to the tray.
+
+## [0.5.1] - 2026-11-26
+
+### Added
+- **Download progress on the taskbar button** (#28): a bar for the running
+  downloads, or a pulse while their sizes aren't known yet.
+
+### Fixed
+- **Downloads from the browser didn't arrive when SwiftDL ran as
+  administrator** (#16). With Remote control on, the browser helper now hands
+  downloads over through SwiftDL's port first, and the extension tries a port
+  set in its popup before the helper.
+- **Interface size above 100% cut off the bottom of the window** when it was
+  enlarged or maximized (#29). The whole page is now zoomed by the app.
+
+## [0.5.0] - 2026-11-24
+
+### Added
+- **The extension can connect through a port.** Where the browser can't use
+  SwiftDL's helper (a portable copy, for example), switch on Remote control in
+  SwiftDL, then enter its port and secret in the extension's popup (#16).
+
+### Fixed
+- **Linux: the save folder was named `Downloads\Video`** (a backslash) when
+  sorting by file type (#26).
+
+## [0.4.3] - 2026-11-23
+
+### Added
+- **Mirrors field** in the New download window: paste other links to the same
+  file and the parts are shared between all of them (#23).
+
+### Fixed
+- **The browser's own download box showed next to SwiftDL's window.** The
+  extension now drops the browser's download at once; if SwiftDL can't be
+  reached, the browser downloads the file itself.
+- **"8 connections" while the server let only one through.** Connections are
+  counted only while data is arriving, and the New download window says "up
+  to 8".
+- **Linux: the New download window opened behind other windows** (#24). It now
+  stays on top and asks the desktop to point at it.
+- **macOS: "Python.framework is damaged"** (#21). yt-dlp now runs from an
+  unpacked copy whose quarantine mark is cleared. Untested on a Mac.
+
+## [0.4.2] - 2026-11-18
+
+### Added
+- **Select several downloads** (Ctrl/Cmd+click, Shift+click, Ctrl+A) and remove,
+  pause or resume them together (#12).
+- **Skip the video window.** Settings > General > Video links: start straight
+  away at up to 1080p, the best available, or audio only (#17).
+- **YouTube playlists.** Paste a playlist link to choose which videos to take,
+  as video (up to 1080p or the best available) or as audio only (#17).
+  Spotify links say plainly that its music is copy-protected.
+- **HDR as its own quality choice** ("2160p HDR" next to "2160p") (#15). A plain
+  "2160p" used to pick the HDR stream on videos that have one.
+
+### Fixed
+- **In-app update on Windows x64 installed the ARM64 installer**, which Windows
+  refuses to run ("This app can't run on your PC"). The updater now picks the
+  installer for the PC's own CPU, and the ARM64 installer is named
+  `..._arm64_installer.exe` so older versions can't pick it by mistake.
+- The New download window was cut off at the bottom since 0.4.0 added the
+  SHA-256 row (#14). It starts taller and resizes more reliably.
+- Firefox-based browsers (Zen, LibreWolf, Waterfox, Floorp, Mullvad) are
+  recognised as Firefox, so SwiftDL shows them as connected (#18).
+- macOS: yt-dlp's Python.framework was reported "damaged" on YouTube pages
+  (#21). SwiftDL now clears macOS's quarantine mark from its tools folder.
+  Not tested on a Mac.
+- The extension popup says why it can't reach SwiftDL, for example when only
+  the .exe was copied and not installed (#16).
+
+## [0.4.1] - 2026-11-14
+
+### Changed
+- The video button on web pages is calmer: a flat button, and after sending it
+  says "Sent" with a tick in the button itself instead of opening a box with
+  one line of green text. Short messages and problems appear in a note sized
+  to its words.
+
+## [0.4.0] - 2026-11-10
+
+### Added
+- **More kinds of downloads.** `ftp://` links with resume; Metalink files
+  (`.meta4`, `.metalink`) that download one file from several mirrors at once
+  (the engine checks each mirror's size and falls over to another if one
+  fails); a SHA-256 field that checks the finished file; and unpacking of
+  finished `.zip`, `.tar.gz`, `.tar` and `.7z` archives (optional).
+- **File-hosting links through a debrid service.** Real-Debrid, AllDebrid or
+  Premiumize, with your own API token.
+- **Find files on a page.** New download > Find files on a page lists the
+  files a page links to, with category filters, and downloads the ones you pick.
+- **Paste many links at once**, including patterns like `file[01-50].zip`.
+- **Automation.** Quit, sleep or shut down when all downloads finish (once),
+  and hold the queue until a chosen time.
+- **Queue.** Waiting downloads show their place ("Queued #2"), "Download next"
+  moves one to the front, "Clear" removes finished downloads from the list,
+  and the tray has "Ignore speed limit".
+- **Network.** SOCKS5 proxies, a network address to send downloads out from
+  (a dropped VPN stops downloads instead of leaking), and an optional
+  clipboard watcher.
+- **Local API and web remote** (off by default). An aria2-compatible API for
+  tools like AriaNg and scripts, and SwiftDL's own web page to watch and
+  control downloads from a browser or phone. Needs a secret on every call, is
+  local-only unless you allow your network, and refuses non-local hosts.
+- **Interface size** setting (90 to 150%).
+- **Replace a dead link.** Right-click a failed or paused download > Replace
+  link from clipboard keeps the parts already downloaded.
+- **Packaging.** An experimental Windows ARM64 build, and a script that writes
+  winget and Homebrew files for a release.
+
+### Changed
+- Downloads now follow the system's proxy settings (they had been ignoring
+  them).
+- The extension asks the site before taking a download over from the browser.
+  If the site refuses (403, a sign-in page), the browser keeps the download.
+- A failed download has a "Download in browser" button.
+- Plainer messages for sign-in-only videos and expired stream links.
+
+### Fixed
+- Google Drive share links now download the file instead of a warning page,
+  and a link that answers with a web page instead of a file fails clearly.
+- A tab left open for hours offered a stale stream; it now offers the newest.
+- Possible fix for Bilibili failing with `[Errno 22]` on some Windows PCs
+  (yt-dlp's output is read as raw bytes through plain pipes). Not reproduced
+  here, so not confirmed.
 
 ## [0.3.5] - 2026-11-07
 
@@ -284,7 +494,10 @@ uses [Semantic Versioning](https://semver.org/).
 - GitHub Actions for CI and tagged releases (Windows, macOS, Linux and the
   extension zip).
 
-[Unreleased]: https://github.com/harshsinghsv/swiftdl/compare/v0.3.5...HEAD
+[Unreleased]: https://github.com/harshsinghsv/swiftdl/compare/v0.4.2...HEAD
+[0.4.2]: https://github.com/harshsinghsv/swiftdl/compare/v0.4.1...v0.4.2
+[0.4.1]: https://github.com/harshsinghsv/swiftdl/compare/v0.4.0...v0.4.1
+[0.4.0]: https://github.com/harshsinghsv/swiftdl/compare/v0.3.5...v0.4.0
 [0.3.5]: https://github.com/harshsinghsv/swiftdl/compare/v0.3.3...v0.3.5
 [0.3.3]: https://github.com/harshsinghsv/swiftdl/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/harshsinghsv/swiftdl/compare/v0.3.1...v0.3.2
