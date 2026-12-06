@@ -5170,7 +5170,7 @@ dependencies = [
 
 [[package]]
 name = "swiftdl-app"
-version = "0.6.5"
+version = "0.6.6"
 dependencies = [
  "aes",
  "anyhow",
@@ -5207,7 +5207,7 @@ dependencies = [
 
 [[package]]
 name = "swiftdl-cli"
-version = "0.6.5"
+version = "0.6.6"
 dependencies = [
  "anyhow",
  "clap",
@@ -5219,7 +5219,7 @@ dependencies = [
 
 [[package]]
 name = "swiftdl-engine"
-version = "0.6.5"
+version = "0.6.6"
 dependencies = [
  "anyhow",
  "futures-util",

@@ -260,7 +260,8 @@ jobs:
           cp -r extension firefox
           jq 'del(.key) | .background = {scripts: ["background.js"]} | .permissions += ["webRequestBlocking"]
               | .browser_specific_settings = {gecko: {id: "swiftdl@sailhighsea", strict_min_version: "140.0",
-                  data_collection_permissions: {required: ["none"]}}}' \
+                  data_collection_permissions: {required: ["none"]}},
+                gecko_android: {strict_min_version: "142.0"}}' \
             extension/manifest.json > firefox/manifest.json
           # Mozilla signs each version once, so a dev build (v0.3.0-dev2)
           # becomes version 0.3.0.2.
@@ -273,7 +274,7 @@ jobs:
           # attached as before.
           if [ -n "$AMO_JWT_ISSUER" ] && [ -n "$AMO_JWT_SECRET" ]; then
             if npx --yes web-ext@8 sign --source-dir firefox --artifacts-dir signed \
-              --channel unlisted --api-key "$AMO_JWT_ISSUER" --api-secret "$AMO_JWT_SECRET"; then
+              --approval-timeout 3600000 --channel unlisted --api-key "$AMO_JWT_ISSUER" --api-secret "$AMO_JWT_SECRET"; then
               cp signed/*.xpi swiftdl-firefox.xpi
             else
               # A tagged release must be signed; a dev build goes out unsigned.

@@ -36,6 +36,9 @@ fn main() {
             "id": FIREFOX_ID,
             "strict_min_version": "140.0",
             "data_collection_permissions": { "required": ["none"] },
+        }, "gecko_android": {
+            // Android only knows data_collection_permissions from 142.
+            "strict_min_version": "142.0",
         } }),
     );
     fs::write(out.join("manifest.json"), serde_json::to_vec_pretty(&manifest).unwrap()).unwrap();

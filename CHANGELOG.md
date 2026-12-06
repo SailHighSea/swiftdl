@@ -15,6 +15,9 @@ uses [Semantic Versioning](https://semver.org/).
   page is reloaded.
 
 ### Fixed
+- Firefox add-on: Android now requires Firefox 142 (where `data_collection_permissions` is supported); desktop stays at 140.
+- Firefox add-on: the file type taken from a server's `Content-Type` is stripped to letters and digits before it is shown, and
+  signing waits up to an hour for Mozilla's approval instead of 15 minutes.
 - The Cancel and Save buttons are shown on the About tab again, so the update
   and debug-log switches there can be saved.
 - Pasting or typing a video-site link (YouTube etc.) in New download no longer
