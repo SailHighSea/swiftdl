@@ -1,6 +1,6 @@
 //! Functions the UI calls through `invoke(...)`.
 
-use crate::manager::{AddRequest, DownloadManager, Incoming, Item, category_for, to_header_map};
+use crate::manager::{AddRequest, DownloadManager, Incoming, Item, to_header_map};
 use crate::settings::Settings;
 use serde::Serialize;
 use std::path::PathBuf;
@@ -40,7 +40,7 @@ pub async fn probe_url(m: Mgr<'_>, url: String, headers: Vec<(String, String)>, 
     // the name the browser saw is all we know until it starts.
     if crate::manager::post_body(&headers).is_some() {
         let filename = filename.filter(|f| !f.trim().is_empty()).unwrap_or_else(|| "download.bin".into());
-        let category = category_for(&filename).to_string();
+        let category = m.category(&filename);
         return Ok(ProbeInfo { dir: m.default_dir(&category), filename, size: None, resumable: false, category });
     }
     if crate::media::is_spotify(url.trim()) {
@@ -49,17 +49,17 @@ pub async fn probe_url(m: Mgr<'_>, url: String, headers: Vec<(String, String)>, 
     // A link on a debrid host: name and size come from the service.
     let (service, token) = m.debrid();
     if let Some(direct) = crate::debrid::resolve(m.client(), &service, &token, url.trim()).await.map_err(|e| format!("{e:#}"))? {
-        let category = category_for(&direct.filename).to_string();
+        let category = m.category(&direct.filename);
         return Ok(ProbeInfo { dir: m.default_dir(&category), filename: direct.filename, size: direct.size, resumable: true, category });
     }
     if crate::ftp::is_ftp(url.trim()) {
         let u = url.trim().to_string();
         let (filename, size) = tauri::async_runtime::spawn_blocking(move || crate::ftp::probe(&u)).await.map_err(|e| e.to_string())?.map_err(|e| format!("{e:#}"))?;
-        let category = category_for(&filename).to_string();
+        let category = m.category(&filename);
         return Ok(ProbeInfo { dir: m.default_dir(&category), filename, size, resumable: true, category });
     }
     let remote = swiftdl_engine::probe(m.client(), url.trim(), &to_header_map(&headers)).await.map_err(|e| format!("{e:#}"))?;
-    let category = category_for(&remote.filename).to_string();
+    let category = m.category(&remote.filename);
     Ok(ProbeInfo {
         dir: m.default_dir(&category),
         filename: remote.filename,
@@ -71,7 +71,7 @@ pub async fn probe_url(m: Mgr<'_>, url: String, headers: Vec<(String, String)>, 
 
 #[tauri::command]
 pub fn default_dir(m: Mgr, filename: String) -> PathBuf {
-    m.default_dir(category_for(&filename))
+    m.default_dir(&m.category(&filename))
 }
 
 #[tauri::command]
@@ -137,6 +137,11 @@ pub fn resume(m: Mgr, ids: Vec<u64>) {
 }
 
 #[tauri::command]
+pub fn restart(m: Mgr, ids: Vec<u64>) {
+    m.restart(&ids);
+}
+
+#[tauri::command]
 pub fn remove(m: Mgr, ids: Vec<u64>, delete_files: bool) {
     m.remove(&ids, delete_files);
 }
@@ -162,6 +167,38 @@ pub fn open_folder(m: Mgr, id: u64) -> Result<(), String> {
 #[tauri::command]
 pub fn set_settings(m: Mgr, settings: Settings) {
     m.set_settings(settings);
+}
+
+/// Interface size (#29). Zooming the whole page, rather than with CSS zoom,
+/// keeps the layout inside the window at any size.
+#[tauri::command]
+pub fn set_zoom(m: Mgr, percent: u32) {
+    crate::main_zoom(m.app_handle(), percent);
+}
+
+/// The phone pairing link and QR code, as things stand.
+#[tauri::command]
+pub fn phone_link(m: Mgr) -> crate::phone::PhoneLink {
+    crate::phone::status(&m)
+}
+
+/// The AI assistant (MCP) connection; `enable` turns it on.
+#[tauri::command]
+pub fn ai_setup(m: Mgr, enable: bool) -> crate::mcp::Setup {
+    crate::mcp::setup(&m, enable)
+}
+
+/// Restarts SwiftDL (settings the running API can't change on the fly).
+#[tauri::command]
+pub fn restart_app(m: Mgr) {
+    m.save();
+    m.app_handle().restart();
+}
+
+/// Sets up what a phone needs and returns its link.
+#[tauri::command]
+pub fn connect_phone(m: Mgr) -> crate::phone::PhoneLink {
+    crate::phone::connect(&m)
 }
 
 #[tauri::command]
@@ -348,6 +385,12 @@ pub async fn add_metalink(m: Mgr<'_>, url: String) -> Result<(String, usize), St
 #[tauri::command]
 pub fn download_next(m: Mgr, id: u64) -> bool {
     m.download_next(id)
+}
+
+/// Assigns a waiting download to a named queue (empty means default).
+#[tauri::command]
+pub fn set_queue(m: Mgr, id: u64, queue: String) -> Result<(), String> {
+    m.set_queue(id, queue)
 }
 
 /// Replaces a stopped download's address and resumes it.

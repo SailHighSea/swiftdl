@@ -108,8 +108,9 @@
         <span class="grow"></span>
         <button type="button" class="sq-btn" id="grab-x" title="Close (Esc)"><i data-icon="x"></i></button>
       </div>
-      <input id="grab-url" class="comp-url" type="url" placeholder="Paste a page address…" autocomplete="off" spellcheck="false">
-      <div class="comp-state" id="grab-state"></div>
+      <input id="grab-url" class="comp-url" type="url" aria-label="Page address" placeholder="Paste a page address…" autocomplete="off" spellcheck="false">
+      <div class="comp-state" id="grab-state" role="status" aria-live="polite"></div>
+      <input id="grab-filter" class="grab-filter" type="search" placeholder="Filter by name or address…" aria-label="Filter found links" autocomplete="off">
       <div class="chips" id="grab-chips"></div>
       <div class="grab-list" id="grab-list"></div>
       <div class="comp-foot">
@@ -158,11 +159,21 @@
           <div class="set-group">
             <div class="set-row"><div class="sr-text"><b>Download folder</b><span id="set-dir"></span></div><button type="button" class="btn sm" id="set-browse">Change…</button></div>
             <label class="set-row"><div class="sr-text"><b>Sort by file type</b><span>Save videos, music, programs and archives into their own folders</span></div><span class="switch"><input type="checkbox" id="set-sort"><i></i></span></label>
+            <div class="set-row"><div class="sr-text"><b>Categories</b><span id="set-cats-sum">Folders and file types for each category</span></div><button type="button" class="btn sm" id="set-cats-edit">Edit…</button></div>
+            <div class="set-row col cats-edit" id="set-cats-panel" hidden>
+              <div class="cats-head"><span>Category</span><span>Folder</span><span>File types</span></div>
+              <div id="set-cats"></div>
+              <div class="cats-foot"><span class="muted">A folder name goes inside the download folder; a full path can be anywhere. Empty saves into the download folder.</span><button type="button" class="link-btn" id="set-cats-reset">Restore defaults</button></div>
+            </div>
           </div>
           <div class="set-group">
             <label class="set-row"><div class="sr-text"><b>Confirm browser downloads</b><span>Show New download before a download from the browser starts</span></div><span class="switch"><input type="checkbox" id="set-ask"><i></i></span></label>
             <div class="set-row col"><div class="sr-text"><b>Video links</b><span>What to do when you download a video. Skip the window to start right away.</span></div>
               <div class="seg" id="set-videodef"><button type="button" data-v="ask">Ask each time</button><button type="button" data-v="high">Up to 1080p</button><button type="button" data-v="best">Best available</button><button type="button" data-v="audio">Audio only</button></div></div>
+            <div class="set-row"><div class="sr-text"><b>Subtitles</b><span>Languages to add, like en or en, hi</span></div><input id="set-subs" class="txt" placeholder="None" spellcheck="false" autocomplete="off"></div>
+            <div class="set-row col"><div class="sr-text"><b>Sponsor segments</b><span>Sponsor reads in YouTube videos, found by SponsorBlock</span></div>
+              <div class="seg" id="set-sponsor"><button type="button" data-v="off">Keep</button><button type="button" data-v="mark">Mark as chapters</button><button type="button" data-v="remove">Cut out</button></div></div>
+            <label class="set-row"><div class="sr-text"><b>Title and cover</b><span>Save the title, channel, chapters and thumbnail into video and music files</span></div><span class="switch"><input type="checkbox" id="set-vinfo"><i></i></span></label>
             <label class="set-row"><div class="sr-text"><b>Notifications</b><span>Notify me when a download finishes</span></div><span class="switch"><input type="checkbox" id="set-notify"><i></i></span></label>
             <label class="set-row"><div class="sr-text"><b>Watch the clipboard</b><span>When you switch to SwiftDL after copying a download link, offer to download it</span></div><span class="switch"><input type="checkbox" id="set-clip"><i></i></span></label>
             <label class="set-row"><div class="sr-text"><b>Unpack archives</b><span>When a .zip, .tar.gz or .7z finishes, unpack it into a folder beside it</span></div><span class="switch"><input type="checkbox" id="set-extract"><i></i></span></label>
@@ -187,8 +198,9 @@
         <section data-panel="speed" hidden>
           <h2>Speed</h2>
           <div class="set-group">
-            <div class="set-row"><div class="sr-text"><b>Connections per download</b><span>More connections are faster on servers that limit each one</span></div><div class="stepper" data-for="set-conns"><button type="button" data-d="-1">−</button><input id="set-conns" type="number" min="1" max="32"><button type="button" data-d="1">+</button></div></div>
-            <div class="set-row"><div class="sr-text"><b>Simultaneous downloads</b><span>Others wait in the queue</span></div><div class="stepper" data-for="set-concurrent"><button type="button" data-d="-1">−</button><input id="set-concurrent" type="number" min="1" max="10"><button type="button" data-d="1">+</button></div></div>
+            <div class="set-row"><div class="sr-text"><b>Connections per download</b><span>More connections are faster on servers that limit each one</span></div><div class="stepper" data-for="set-conns"><button type="button" data-d="-1" aria-label="Decrease connections per download">−</button><input id="set-conns" type="number" min="1" max="32" aria-label="Connections per download"><button type="button" data-d="1" aria-label="Increase connections per download">+</button></div></div>
+            <div class="set-row"><div class="sr-text"><b>Simultaneous downloads</b><span>Others wait in the queue</span></div><div class="stepper" data-for="set-concurrent"><button type="button" data-d="-1" aria-label="Decrease simultaneous downloads">−</button><input id="set-concurrent" type="number" min="1" max="10" aria-label="Simultaneous downloads"><button type="button" data-d="1" aria-label="Increase simultaneous downloads">+</button></div></div>
+            <div class="set-row col"><div class="sr-text"><b>Named queues</b><span>One per line as name = limit, for example Large files = 1. The overall simultaneous-download limit still applies. Removed queues move their downloads to Default.</span></div><textarea id="set-queues" class="queue-editor" rows="3" aria-label="Named queues and limits" placeholder="Large files = 1"></textarea></div>
           </div>
           <div class="set-group">
             <div class="set-row col"><div class="sr-text"><b>Speed limit</b><span>Shared across all downloads</span></div>
@@ -203,6 +215,14 @@
             <div class="set-row"><div class="sr-text"><b>Debrid API token</b><span>From the service's account page: real-debrid.com/apitoken, alldebrid.com/apikeys or premiumize.me/account.</span></div><input id="set-debrid" class="txt" type="password" placeholder="Not used" spellcheck="false" autocomplete="off"></div>
             <div class="set-row"><div class="sr-text"><b>Network address</b><span>Send downloads out only from this address, such as your VPN's. If it goes away, downloads stop instead of using another route. Restart SwiftDL to apply.</span></div><input id="set-bind" class="txt" placeholder="Any" spellcheck="false" autocomplete="off"></div>
           </div>
+          <h2>AI assistants</h2>
+          <div class="set-group">
+            <div class="set-row"><div class="sr-text"><b>Connect an AI assistant</b><span>Let Claude and other assistants add downloads and check on them, through MCP</span></div><button type="button" class="btn sm" id="set-ai">Set up…</button></div>
+          </div>
+          <h2>Your phone</h2>
+          <div class="set-group">
+            <div class="set-row"><div class="sr-text"><b>Connect your phone</b><span>Send links to this PC and follow downloads from your phone, on the same Wi-Fi</span></div><button type="button" class="btn sm" id="set-phone">Show code…</button></div>
+          </div>
           <h2>Local API</h2>
           <div class="set-group">
             <label class="set-row"><div class="sr-text"><b>aria2-compatible API</b><span>Lets tools like AriaNg and scripts control SwiftDL. Local only, and every call needs the secret. Restart SwiftDL to apply.</span></div><span class="switch"><input type="checkbox" id="set-api"><i></i></span></label>
@@ -215,7 +235,9 @@
             <div class="set-row col"><div class="sr-text"><b>When all downloads finish</b><span>Happens once, then goes back to doing nothing</span></div>
               <div class="seg" id="set-whendone"><button type="button" data-v="nothing">Nothing</button><button type="button" data-v="close">Quit SwiftDL</button><button type="button" data-v="sleep">Sleep</button><button type="button" data-v="shutdown">Shut down</button></div></div>
             <div class="set-row"><div class="sr-text"><b>Start the queue at</b><span id="set-startat-hint">Downloads wait until this time, once</span></div>
-              <span class="custom"><input id="set-startat" type="time"> <button type="button" class="btn sm" id="set-startat-clear">Clear</button></span></div>
+              <span class="custom"><input id="set-startat" type="time" aria-label="Start queue at"> <button type="button" class="btn sm" id="set-startat-clear">Clear</button></span></div>
+            <div class="set-row col"><div class="sr-text"><b>Daily download window</b><span>Queued downloads start only between these times. Running downloads continue after the window ends. Leave both empty for anytime.</span></div>
+              <span class="custom"><input id="set-daily-start" type="time" aria-label="Daily window start"> to <input id="set-daily-end" type="time" aria-label="Daily window end"></span></div>
           </div>
         </section>
         <section data-panel="browser" hidden>
@@ -242,6 +264,7 @@
           </div>
         </section>
         <div class="set-foot">
+          <span class="set-err" id="set-err" role="alert" aria-live="polite"></span>
           <button type="button" class="btn" id="set-cancel">Cancel</button>
           <button type="submit" class="btn primary">Save</button>
         </div>
@@ -297,6 +320,22 @@
         <button value="cancel" class="btn">Cancel</button>
         <button value="ok" class="btn danger" id="del-ok">Remove</button>
       </div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-ai" class="modal confirm phone ai">
+    <form method="dialog">
+      <h3>Connect an AI assistant</h3>
+      <div id="ai-body"></div>
+      <div class="confirm-foot"><button value="cancel" class="btn">Done</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-phone" class="modal confirm phone">
+    <form method="dialog">
+      <h3>Connect your phone</h3>
+      <div id="phone-body"></div>
+      <div class="confirm-foot"><button value="cancel" class="btn">Done</button></div>
     </form>
   </dialog>
 

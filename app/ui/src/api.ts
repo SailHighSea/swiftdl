@@ -5,6 +5,7 @@
 // In a normal browser there is no Tauri; mock.ts installs a stand-in
 // backend on window.__TAURI__ before anything here runs.
 import "./mock";
+import type { Category } from "./util";
 
 export type Status = "queued" | "downloading" | "paused" | "completed" | "error";
 export type Header = [string, string];
@@ -19,6 +20,7 @@ export interface Item {
   status: Status;
   error: string | null;
   category: string;
+  queue: string;
   addedAt: number;
   completedAt: number | null;
   resumable: boolean;
@@ -43,8 +45,11 @@ export interface Settings {
   downloadDir: string;
   connections: number;
   maxConcurrent: number;
+  queues: Record<string, number>;
   speedLimitKib: number;
   sortIntoCategories: boolean;
+  /** Each category's folder and extensions (Settings, #30). */
+  categories: Category[];
   askBeforeDownload: boolean;
   notifyOnComplete: boolean;
   offerExtension: boolean;
@@ -62,6 +67,8 @@ export interface Settings {
   whenDone: string;
   /** The queue is held until this time (ms since epoch); 0 = no schedule. */
   startAt: number;
+  dailyStart: string;
+  dailyEnd: string;
   /** Proxy for downloads, like http://127.0.0.1:8080; empty follows the system's. */
   proxy: string;
   /** Send downloads out from this local address only (a VPN adapter's). */
@@ -78,6 +85,12 @@ export interface Settings {
   uiScale: number;
   /** "ask", "high" (best up to 1080p), "best" or "audio". */
   videoDefault: string;
+  /** Subtitle languages to embed, like "en, hi"; empty = none. */
+  videoSubtitles: string;
+  /** SponsorBlock: "off", "mark" or "remove". */
+  videoSponsorblock: string;
+  /** Embed the title, channel, chapters and thumbnail. */
+  videoEmbedInfo: boolean;
   /** A local aria2-compatible API; applies after a restart. */
   apiEnabled: boolean;
   apiPort: number;
@@ -105,6 +118,10 @@ export interface AppState { items: Item[]; settings: Settings; pending: Incoming
 export interface UpdateInfo { tag: string; url: string; prerelease: boolean; asset: string | null }
 export interface ToolsStatus { dir: string; ytdlp: boolean; deno: boolean; ffmpeg: boolean; ffmpegDownloadable: boolean; portable: boolean }
 export interface ToolUpdate { name: string; current: string; latest: string }
+/** Phone pairing: "ready" with a link and QR code, or why not. */
+export interface PhoneLink { state: "ready" | "restart" | "offline" | "off"; url: string | null; qr: string | null }
+/** The AI assistant (MCP) connection, and the program assistants start. */
+export interface AiSetup { state: "ready" | "restart" | "off"; exe: string }
 export interface ProbeInfo { filename: string; size: number | null; resumable: boolean; category: string; dir: string }
 export interface BrowserStatus { id: string; name: string; installed: boolean; autoOffer: boolean; lastSeen?: number | null }
 export interface IntegrationStatus { browsers: BrowserStatus[]; lastSeen: number | null; storeUrl: string; storeAvailable: boolean }
@@ -140,6 +157,7 @@ export interface Commands {
   add_playlist: [{ entries: { url: string; title: string }[]; mode: string }, number];
   set_url: [{ id: number; url: string }, void];
   download_next: [{ id: number }, boolean];
+  set_queue: [{ id: number; queue: string }, void];
   add_metalink: [{ url: string }, [string, number]];
   grab_page: [{ url: string }, { url: string; name: string }[]];
   open_in_browser: [{ url: string }, void];
@@ -151,10 +169,16 @@ export interface Commands {
   add_download: [{ req: AddRequest }, number];
   pause: [Ids, void];
   resume: [Ids, void];
+  restart: [Ids, void];
   remove: [Ids & { deleteFiles: boolean }, void];
   open_file: [{ id: number }, void];
   open_folder: [{ id: number }, void];
   set_settings: [{ settings: Settings }, void];
+  set_zoom: [{ percent: number }, void];
+  phone_link: [void, PhoneLink];
+  connect_phone: [void, PhoneLink];
+  restart_app: [void, void];
+  ai_setup: [{ enable: boolean }, AiSetup];
   open_url: [{ url: string }, void];
   extension_dir: [void, string | null];
   open_extension_folder: [void, void];

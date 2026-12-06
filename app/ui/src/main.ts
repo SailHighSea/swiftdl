@@ -4,8 +4,9 @@
 import "./styles.css";
 import "./themes.css";
 import { invoke, listen, currentWindow, $ } from "./api";
-import type { Item, Settings, IntegrationStatus, BrowserStatus, Incoming, ProbeInfo, Header, Status, Commands, UpdateInfo } from "./api";
-import { icon, CATS, catOf, parts, bytes, speed, dur, when, esc, host, segBar } from "./util";
+import type { Item, Settings, IntegrationStatus, BrowserStatus, Incoming, ProbeInfo, Header, Status, Commands, UpdateInfo, PhoneLink } from "./api";
+import { icon, CATS, catOf, parts, bytes, speed, dur, when, esc, host, segBar, defaultCategories, isAbsolute } from "./util";
+import type { Category } from "./util";
 
 const appWindow = currentWindow();
 const target = (e: Event) => e.target as HTMLElement;
@@ -285,8 +286,9 @@ function renderInspector() {
 
   const dir = it.path.replace(/[\\/][^\\/]*$/, "");
   const props = `
-    <dt>Location</dt><dd><span class="link" data-ins="folder" title="${esc(it.path)}">${esc(dir)}</span><button class="copy" data-ins="copy-path" title="Copy path">${icon("copy")}</button></dd>
-    <dt>Source</dt><dd><span title="${esc(it.url)}">${esc(it.url)}</span><button class="copy" data-ins="copy" title="Copy link">${icon("copy")}</button></dd>
+    <dt>Location</dt><dd><button type="button" class="link" data-ins="folder" title="${esc(it.path)}">${esc(dir)}</button><button type="button" class="copy" data-ins="copy-path" title="Copy path" aria-label="Copy path">${icon("copy")}</button></dd>
+    <dt>Source</dt><dd><span title="${esc(it.url)}">${esc(it.url)}</span><button type="button" class="copy" data-ins="copy" title="Copy link" aria-label="Copy link">${icon("copy")}</button></dd>
+    <dt>Queue</dt><dd><select class="queue-select" id="ins-queue" aria-label="Download queue" ${it.status === "downloading" || it.status === "completed" ? "disabled" : ""}><option value="">Default</option>${Object.keys(settings().queues || {}).map((q) => `<option value="${esc(q)}"${q === it.queue ? " selected" : ""}>${esc(q)}</option>`).join("")}</select></dd>
     <dt>Resumable</dt><dd><span>${it.resumable ? "Yes" : "No, the server doesn't support it"}</span></dd>
     <dt>Added</dt><dd><span>${new Date(it.addedAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}</span></dd>
     ${it.error ? `<dt>Error</dt><dd><span style="color:var(--red)" title="${esc(it.error)}">${esc(it.error)}</span></dd>` : ""}`;
@@ -446,6 +448,7 @@ async function call<K extends keyof Commands>(cmd: K, ...args: Commands[K][0] ex
 
 // ---------- actions ----------
 const resume = (ids: number[]) => { if (ids.length) call("resume", { ids }); };
+const restart = (ids: number[]) => { if (ids.length) call("restart", { ids }); };
 const pause = (ids: number[]) => { if (ids.length) call("pause", { ids }); };
 const copy = (text: string, msg: string) => navigator.clipboard.writeText(text).then(() => toast(msg, "ok"));
 function toggle(it: Item | null | undefined) {
@@ -579,6 +582,7 @@ function itemMenu(it: Item, x: number, y: number, above = false) {
     "-",
     isActive(it) ? { icon: "pause", label: "Pause", keys: ["Space"], run: () => pause([it.id]) }
       : { icon: it.status === "error" ? "retry" : "play", label: it.status === "error" ? "Retry" : "Resume", keys: ["Space"], enabled: it.status !== "completed", run: () => resume([it.id]) },
+    { icon: "retry", label: "Start over", enabled: it.status === "error" && !it.format && !it.torrentFiles, run: () => restart([it.id]) },
     { icon: "play", label: "Download next", enabled: it.status === "queued", run: () => downloadNext(it) },
     { icon: "open", label: "Download in browser", enabled: it.status === "error", run: () => act("browser", it) },
     { icon: "link", label: "Replace link from clipboard", enabled: it.status === "error" || it.status === "paused", run: () => replaceLink(it) },
@@ -588,7 +592,7 @@ function itemMenu(it: Item, x: number, y: number, above = false) {
   ], above);
 }
 document.addEventListener("mousedown", (e) => { if (!target(e).closest<HTMLElement>("#menu") && !target(e).closest<HTMLElement>("#limit-btn") && !target(e).closest<HTMLElement>("[data-ins=more]")) $("menu").hidden = true; });
-document.addEventListener("contextmenu", (e) => { if (!target(e).closest<HTMLElement>("input")) e.preventDefault(); });
+document.addEventListener("contextmenu", (e) => { if (!target(e).closest<HTMLElement>("input, textarea")) e.preventDefault(); });
 
 // ---------- events ----------
 // Double-click is read from mousedown's click count: a live row's details
@@ -618,6 +622,13 @@ $("rows").addEventListener("contextmenu", (e) => {
   itemMenu(it, e.clientX, e.clientY);
 });
 $("list").addEventListener("mousedown", (e) => { if (!target(e).closest<HTMLElement>(".row") && !target(e).closest<HTMLElement>(".ghead") && !target(e).closest<HTMLElement>(".empty") && state.sel.size) clearSel(); });
+$("inspector").addEventListener("change", async (e) => {
+  const input = target(e) as HTMLSelectElement;
+  const it = byId(state.selected);
+  if (input.id !== "ins-queue" || !it) return;
+  try { await invoke("set_queue", { id: it.id, queue: input.value }); }
+  catch (error) { toast(String(error), "err"); renderInspector(); }
+});
 $("inspector").addEventListener("click", (e) => {
   const b = target(e).closest<HTMLElement>("[data-ins]");
   if (!b) return;
@@ -659,7 +670,7 @@ $("limit-btn").onclick = (e) => { const r = (e.currentTarget as HTMLElement).get
 document.addEventListener("keydown", (e) => {
   const mod = e.ctrlKey || e.metaKey, k = e.key;
   if (mod && k.toLowerCase() === "k") { e.preventDefault(); if (!$("dlg-palette").open) openPalette(); return; }
-  if (document.querySelector("dialog[open]") || target(e).matches?.("input")) return;
+  if (document.querySelector("dialog[open]") || target(e).closest?.("input, textarea, select")) return;
   const it = state.selected != null ? byId(state.selected) : null;
   if (mod && k.toLowerCase() === "a") { e.preventDefault(); state.sel = new Set(orderIds()); render(); }
   else if (mod && k.toLowerCase() === "n") { e.preventDefault(); openComposer(); }
@@ -684,7 +695,7 @@ function bulkToggle() {
 
 const firstUrl = (t: string | null | undefined) => (t || "").split(/\s+/).find((s) => /^(https?:\/\/|magnet:\?)\S+$/i.test(s));
 document.addEventListener("paste", (e) => {
-  if (document.querySelector("dialog[open]") || target(e).matches?.("input")) return;
+  if (document.querySelector("dialog[open]") || target(e).closest?.("input, textarea, select")) return;
   const url = firstUrl(e.clipboardData?.getData("text"));
   if (url) openComposer({ url });
 });
@@ -908,34 +919,41 @@ type Found = { url: string; name: string };
 const grab = { all: [] as Found[], picked: new Set<string>(), cat: "File", q: "" };
 const looksLikeFile = (n: string) => /\.[a-z0-9]{2,5}$/i.test(n) && !/\.(html?|php|aspx?|jsp|js|css|json|xml|map)$/i.test(n);
 function grabVisible(): Found[] {
-  return grab.all.filter((f) => (grab.cat === "File" ? looksLikeFile(f.name) : grab.cat === "All" ? true : looksLikeFile(f.name) && catOf(f.name) === grab.cat));
+  const query = grab.q.trim().toLowerCase();
+  return grab.all.filter((f) => (grab.cat === "File" ? looksLikeFile(f.name) : grab.cat === "All" ? true : looksLikeFile(f.name) && catOf(f.name, state.settings?.categories) === grab.cat)
+    && (!query || f.name.toLowerCase().includes(query) || f.url.toLowerCase().includes(query)));
 }
 function renderGrab() {
   const list = grabVisible();
-  const cats = ["File", ...Object.keys(CATS).filter((c) => c !== "Other" && grab.all.some((f) => looksLikeFile(f.name) && catOf(f.name) === c)), "All"];
-  $("grab-chips").innerHTML = cats.map((c) => `<button type="button" class="chip${c === grab.cat ? " on" : ""}" data-c="${c}"><span>${c === "File" ? "All files" : c === "All" ? "Every link" : c}</span></button>`).join("");
+  const cats = ["File", ...Object.keys(CATS).filter((c) => c !== "Other" && grab.all.some((f) => looksLikeFile(f.name) && catOf(f.name, state.settings?.categories) === c)), "All"];
+  $("grab-chips").innerHTML = cats.map((c) => `<button type="button" class="chip${c === grab.cat ? " on" : ""}" data-c="${c}" aria-pressed="${c === grab.cat}"><span>${c === "File" ? "All files" : c === "All" ? "Every link" : c}</span></button>`).join("");
   $("grab-list").innerHTML = list.map((f) => `<label class="grab-row"><input type="checkbox" data-u="${esc(f.url)}"${grab.picked.has(f.url) ? " checked" : ""}><span class="gn" title="${esc(f.url)}">${esc(f.name || f.url)}</span><span class="gh">${esc(host(f.url))}</span></label>`).join("") || `<p class="muted" style="padding:10px 12px">Nothing here.</p>`;
   const n = grab.picked.size;
+  if (grab.all.length) $("grab-state").textContent = `${list.length} shown · ${n} selected`;
   $("grab-go").disabled = !n;
   $("grab-go").textContent = n ? `Download ${n} file${n === 1 ? "" : "s"}` : "Download";
   $("grab-all").textContent = list.length && list.every((f) => grab.picked.has(f.url)) ? "Select none" : "Select all";
 }
+let grabRequest = 0;
 async function loadGrab() {
+  const request = ++grabRequest;
   const url = $("grab-url").value.trim();
   if (!/^https?:\/\//i.test(url)) return;
   $("grab-state").textContent = "Reading the page…";
   try {
-    grab.all = await invoke("grab_page", { url });
+    const found = await invoke("grab_page", { url });
+    if (request !== grabRequest) return;
+    grab.all = found;
     grab.picked.clear();
     $("grab-state").textContent = grab.all.length ? `${grabVisible().length} files on this page` : "No links found on this page";
     renderGrab();
-  } catch (e) { $("grab-state").textContent = `Couldn't read that page: ${e}`; }
+  } catch (e) { if (request === grabRequest) $("grab-state").textContent = `Couldn't read that page: ${e}`; }
 }
 $("add-grab").onclick = () => {
   const url = $("add-url").value.trim();
   $("dlg-add").close();
   $("grab-url").value = /^https?:\/\//i.test(url) ? url : "";
-  grab.all = []; grab.picked.clear(); grab.cat = "File"; $("grab-state").textContent = ""; renderGrab();
+  grabRequest++; grab.all = []; grab.picked.clear(); grab.cat = "File"; grab.q = ""; $("grab-filter").value = ""; $("grab-state").textContent = ""; renderGrab();
   $("dlg-grab").showModal();
   $("grab-url").focus();
   if ($("grab-url").value) loadGrab();
@@ -943,6 +961,7 @@ $("add-grab").onclick = () => {
 $("grab-x").onclick = () => $("dlg-grab").close();
 $("grab-url").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); loadGrab(); } });
 $("grab-url").addEventListener("paste", () => setTimeout(loadGrab, 50));
+$("grab-filter").addEventListener("input", () => { grab.q = $("grab-filter").value; renderGrab(); });
 $("grab-chips").addEventListener("click", (e) => { const b = target(e).closest<HTMLElement>("[data-c]"); if (b) { grab.cat = b.dataset.c!; renderGrab(); } });
 $("grab-list").addEventListener("change", (e) => { const i = target(e) as HTMLInputElement; if (i.dataset.u) { i.checked ? grab.picked.add(i.dataset.u) : grab.picked.delete(i.dataset.u); renderGrab(); } });
 $("grab-all").onclick = () => { const list = grabVisible(); const all = list.every((f) => grab.picked.has(f.url)); list.forEach((f) => (all ? grab.picked.delete(f.url) : grab.picked.add(f.url))); renderGrab(); };
@@ -998,8 +1017,12 @@ function nextPending() {
 
 // ---------- settings ----------
 // Interface size: the whole window scales (the download windows keep their size).
-const applyScale = (pct?: number) => { document.documentElement.style.zoom = String((pct && pct >= 80 && pct <= 160 ? pct : 100) / 100); };
-let setScale = 100, setDebridProvider = "realdebrid", setVideoDef = "ask";
+// The whole page is zoomed by the app: CSS zoom made the layout taller than the
+// window, cutting off its bottom when maximized (#29).
+const applyScale = (pct?: number) => { invoke("set_zoom", { percent: pct && pct >= 80 && pct <= 160 ? pct : 100 }).catch(() => {}); };
+let setScale = 100, setDebridProvider = "realdebrid", setVideoDef = "ask", setSponsor = "off";
+function renderSponsor() { $("set-sponsor").querySelectorAll<HTMLElement>("[data-v]").forEach((b) => b.classList.toggle("on", b.dataset.v === setSponsor)); }
+$("set-sponsor").addEventListener("click", (e) => { const b = target(e).closest<HTMLElement>("[data-v]"); if (b) { setSponsor = b.dataset.v!; renderSponsor(); } });
 function renderVideoDef() { $("set-videodef").querySelectorAll<HTMLElement>("[data-v]").forEach((b) => b.classList.toggle("on", b.dataset.v === setVideoDef)); }
 $("set-videodef").addEventListener("click", (e) => { const b = target(e).closest<HTMLElement>("[data-v]"); if (b) { setVideoDef = b.dataset.v!; renderVideoDef(); } });
 // The local API needs a secret: make one when it is turned on without one.
@@ -1059,10 +1082,16 @@ function openSettings(tab = "general") {
   renderSeed();
   setWhenDone = s.whenDone || "nothing";
   renderWhenDone();
+  $("set-queues").value = Object.entries(s.queues || {}).map(([name, limit]) => `${name} = ${limit}`).join("\n");
   setStartAt = s.startAt || 0;
+  $("set-daily-start").value = s.dailyStart || "";
+  $("set-daily-end").value = s.dailyEnd || "";
   renderStartAt();
   setDir = s.downloadDir; $("set-dir").textContent = setDir;
   $("set-sort").checked = s.sortIntoCategories;
+  setCats = structuredClone(s.categories?.length ? s.categories : defaultCategories());
+  $("set-cats-panel").hidden = true;
+  renderCats();
   $("set-ask").checked = s.askBeforeDownload;
   $("set-notify").checked = s.notifyOnComplete;
   $("set-clip").checked = s.watchClipboard;
@@ -1075,6 +1104,10 @@ function openSettings(tab = "general") {
   setScale = s.uiScale || 100;
   renderScale();
   setVideoDef = s.videoDefault || "ask";
+  $("set-subs").value = s.videoSubtitles || "";
+  setSponsor = s.videoSponsorblock || "off";
+  renderSponsor();
+  $("set-vinfo").checked = s.videoEmbedInfo ?? true;
   renderVideoDef();
   $("set-api").checked = s.apiEnabled;
   $("set-api-port").value = String(s.apiPort || 6800);
@@ -1095,6 +1128,7 @@ function openSettings(tab = "general") {
   $("set-concurrent").value = String(s.maxConcurrent);
   setLimitKib = s.speedLimitKib;
   renderLimits();
+  $("set-err").textContent = "";
   showTab(tab);
   $("dlg-settings").showModal();
 }
@@ -1169,6 +1203,7 @@ function renderLimits() {
 $("set-limits").addEventListener("click", (e) => { const b = target(e).closest<HTMLElement>("[data-k]"); if (b) { setLimitKib = Number(b.dataset.k); renderLimits(); } });
 $("set-limit-custom").addEventListener("input", (e) => { setLimitKib = Math.max(0, Number.parseInt($("set-limit-custom").value, 10) || 0); renderLimits(); });
 function showTab(tab: string) {
+  $("set-err").textContent = "";
   $("set-nav").querySelectorAll<HTMLElement>("[data-tab]").forEach((b) => b.classList.toggle("on", b.dataset.tab === tab));
   document.querySelectorAll<HTMLElement>("[data-panel]").forEach((p) => (p.hidden = p.dataset.panel !== tab));
   // Browser has nothing to save until the store listing exists. About has the update and log toggles, so it keeps Save/Cancel.
@@ -1181,17 +1216,162 @@ document.querySelectorAll<HTMLElement>(".stepper").forEach((st) => st.addEventLi
   const input = $(st.dataset.for!);
   input.value = String(Math.min(+input.max, Math.max(+input.min, (+input.value || 0) + Number(b.dataset.d))));
 }));
+// ---------- Settings → Categories (#30) ----------
+// Each category's folder (a name inside the download folder, or a full path)
+// and file types. An extension belongs to one category, so typing it into one
+// takes it out of the others.
+let setCats: Category[] = [];
+const parseExts = (v: string) => [...new Set(v.split(/[\s,;]+/).map((e) => e.trim().replace(/^\*?\./, "").toLowerCase()).filter(Boolean))];
+function catsSummary() {
+  const changed = JSON.stringify(setCats) !== JSON.stringify(defaultCategories());
+  $("set-cats-sum").textContent = changed ? "Your own folders and file types" : "Folders and file types for each category";
+}
+function renderCats() {
+  $("set-cats").innerHTML = setCats.map((c, i) => `<div class="cat-row">
+    <span class="cat-name"><i style="background:${(CATS[c.name] || CATS.Other).color}"></i>${esc(c.name)}</span>
+    <span class="cat-folder"><input class="txt" data-i="${i}" data-f="folder" value="${esc(c.folder)}" placeholder="Download folder" spellcheck="false" autocomplete="off" title="${esc(c.folder)}"><button type="button" class="sq-btn" data-pick="${i}" title="Choose a folder">${icon("folder")}</button></span>
+    <input class="txt" data-i="${i}" data-f="ext" value="${esc(c.extensions.join(", "))}" placeholder="None" spellcheck="false" autocomplete="off">
+  </div>`).join("");
+  catsSummary();
+}
+$("set-cats-edit").onclick = () => { const p = $("set-cats-panel"); p.hidden = !p.hidden; $("set-cats-edit").textContent = p.hidden ? "Edit…" : "Done"; };
+$("set-cats-reset").onclick = () => { setCats = defaultCategories(); renderCats(); };
+$("set-cats").addEventListener("input", (e) => {
+  const t = target(e) as HTMLInputElement;
+  const c = setCats[Number(t.dataset.i)];
+  if (!c) return;
+  if (t.dataset.f === "folder") { c.folder = t.value; t.title = t.value; }
+  else c.extensions = parseExts(t.value);
+  catsSummary();
+});
+// Leaving a file-types box: take its extensions out of the other categories.
+$("set-cats").addEventListener("change", (e) => {
+  const t = target(e) as HTMLInputElement;
+  if (t.dataset.f !== "ext") return;
+  const c = setCats[Number(t.dataset.i)];
+  const moved: string[] = [];
+  for (const o of setCats) {
+    if (o === c) continue;
+    const keep = o.extensions.filter((x) => !c.extensions.includes(x));
+    if (keep.length !== o.extensions.length) { moved.push(`.${o.extensions.filter((x) => !keep.includes(x)).join(", .")} from ${o.name}`); o.extensions = keep; }
+  }
+  renderCats();
+  if (moved.length) toast(`Moved ${moved.join("; ")} to ${c.name}`, "ok");
+});
+$("set-cats").addEventListener("click", async (e) => {
+  const b = target(e).closest<HTMLElement>("[data-pick]");
+  if (!b) return;
+  const c = setCats[Number(b.dataset.pick)];
+  const d = await call("pick_folder", { start: isAbsolute(c.folder) ? c.folder : setDir || null });
+  if (d) { c.folder = d; renderCats(); }
+});
+// ---------- Connect your phone ----------
+// A QR code for the web remote, on this PC's network address, with the
+// secret in the link so the phone is signed in at once.
+async function showPhone() {
+  const dlg = $("dlg-phone"), body = $("phone-body");
+  const render = (p: PhoneLink) => {
+    if (p.state === "ready" && p.qr) {
+      body.innerHTML = `<div class="phone-qr">${p.qr}</div>
+        <ol><li>Join the same Wi-Fi as this PC.</li><li>Point your phone's camera at the code and open the link.</li><li>Add it to your home screen to come back in one tap.</li></ol>
+        <div class="phone-url">${esc(p.url || "")}</div>
+        <p class="phone-warn">Anyone who scans this code on your Wi-Fi can control SwiftDL. To stop that, change the secret in Local API below.</p>`;
+    } else if (p.state === "restart") {
+      body.innerHTML = `<p>SwiftDL needs to restart once to open the connection for your phone. Downloads continue after the restart.</p><button type="button" class="btn primary" id="phone-restart">Restart SwiftDL</button>`;
+      $("phone-restart").onclick = () => invoke("restart_app");
+    } else if (p.state === "offline") {
+      body.innerHTML = `<p>This PC doesn't seem to be on a network right now. Connect it to Wi-Fi or a cable, then try again.</p>`;
+    } else {
+      body.innerHTML = `<p>Your phone opens a page from SwiftDL over your Wi-Fi: paste a link there and it downloads on this PC, and you can follow and pause downloads.</p>
+        <p class="phone-warn">This turns on the Local API for your network, with a long random secret. Only do this on a network you trust: the connection isn't encrypted.</p>
+        <button type="button" class="btn primary" id="phone-on">Turn on and show the code</button>`;
+      $("phone-on").onclick = async () => {
+        const p2 = await invoke("connect_phone");
+        const s = (state.settings = (await invoke("get_state")).settings);
+        // Keep the open Settings form in step, or saving it would undo this.
+        $("set-api").checked = s.apiEnabled;
+        $("set-api-lan").checked = s.apiLan;
+        $("set-api-secret").value = s.apiSecret;
+        render(p2);
+      };
+    }
+  };
+  render(await invoke("phone_link"));
+  if (!dlg.open) dlg.showModal();
+}
+$("set-phone").onclick = () => showPhone();
+
+// ---------- Connect an AI assistant (MCP) ----------
+// Assistants start SwiftDL's own program with --mcp; it talks to this app
+// through the local API. Shows the line to paste for Claude Code, and the
+// config for Claude Desktop and other MCP apps.
+async function showAi(enable = false) {
+  const dlg = $("dlg-ai"), body = $("ai-body");
+  const a = await invoke("ai_setup", { enable });
+  if (enable) {
+    const s = (state.settings = (await invoke("get_state")).settings);
+    $("set-api").checked = s.apiEnabled;
+    $("set-api-secret").value = s.apiSecret;
+  }
+  if (a.state === "off") {
+    body.innerHTML = `<p>An assistant like Claude can then download links for you ("download this video in 1080p") and tell you how your downloads are going. Downloads run in SwiftDL as usual.</p>
+      <p class="phone-warn">This turns on the Local API on this PC only, with a random secret.</p>
+      <button type="button" class="btn primary" id="ai-on">Turn on</button>`;
+    $("ai-on").onclick = () => showAi(true);
+  } else if (a.state === "restart") {
+    body.innerHTML = `<p>SwiftDL needs to restart once to open the connection. Downloads continue after the restart.</p><button type="button" class="btn primary" id="ai-restart">Restart SwiftDL</button>`;
+    $("ai-restart").onclick = () => invoke("restart_app");
+  } else {
+    const exe = a.exe;
+    const cli = `claude mcp add swiftdl -- "${exe}" --mcp`;
+    const json = JSON.stringify({ mcpServers: { swiftdl: { command: exe, args: ["--mcp"] } } }, null, 2);
+    body.innerHTML = `<h4>Claude Code</h4><div class="code"><pre>${esc(cli)}</pre><button type="button" class="btn sm" data-copy="cli">Copy</button></div>
+      <h4>Claude Desktop and other apps</h4><div class="code"><pre>${esc(json)}</pre><button type="button" class="btn sm" data-copy="json">Copy</button></div>
+      <p class="try">In Claude Desktop, add this in Settings → Developer → Edit Config, then restart it. Then try: "Download the latest Ubuntu ISO with SwiftDL."</p>`;
+    body.querySelectorAll<HTMLElement>("[data-copy]").forEach((b) => (b.onclick = async () => {
+      try { await navigator.clipboard.writeText(b.dataset.copy === "cli" ? cli : json); b.textContent = "Copied"; } catch { toast("Couldn't copy: select the text instead"); }
+    }));
+  }
+  if (!dlg.open) dlg.showModal();
+}
+$("set-ai").onclick = () => showAi();
 $("set-browse").onclick = async () => { const d = await call("pick_folder", { start: setDir || null }); if (d) { setDir = d; $("set-dir").textContent = d; } };
 $("set-cancel").onclick = () => { restoreTheme(); $("dlg-settings").close(); };
-async function saveSettings(s: Settings) { await call("set_settings", { settings: s }); state.settings = s; render(); }
+async function saveSettings(s: Settings) {
+  await call("set_settings", { settings: s });
+  // The backend tidies some values (categories), so keep its copy.
+  try { state.settings = (await invoke("get_state")).settings; } catch { state.settings = s; }
+  render();
+}
 $("form-settings").addEventListener("submit", async (e) => {
   e.preventDefault();
+  $("set-err").textContent = "";
+  if (!!$("set-daily-start").value !== !!$("set-daily-end").value) {
+    showTab("speed");
+    $("set-err").textContent = "Set both daily window times, or clear both.";
+    ($("set-daily-start").value ? $("set-daily-end") : $("set-daily-start")).focus();
+    return;
+  }
+  const queues: Record<string, number> = Object.create(null);
+  for (const line of $("set-queues").value.split("\n").map((line: string) => line.trim()).filter(Boolean)) {
+    const match = /^(.*?)\s*=\s*(\d+)$/.exec(line);
+    const name = match ? match[1].trim() : "";
+    if (!match || !name || name.length > 60 || Number(match[2]) < 1 || Number(match[2]) > 10 || Object.hasOwn(queues, name)) {
+      showTab("speed");
+      $("set-err").textContent = "Use one unique queue per line: name = limit (1–10).";
+      $("set-queues").focus();
+      return;
+    }
+    queues[name] = Number(match[2]);
+  }
   const clamp = (v: string, lo: number, hi: number, d: number) => Math.min(hi, Math.max(lo, Number.parseInt(v, 10) || d));
   await saveSettings({
     downloadDir: setDir || settings().downloadDir,
     sortIntoCategories: $("set-sort").checked,
+    categories: setCats,
     connections: clamp($("set-conns").value, 1, 32, 8),
     maxConcurrent: clamp($("set-concurrent").value, 1, 10, 3),
+    queues,
     speedLimitKib: setLimitKib,
     askBeforeDownload: $("set-ask").checked,
     notifyOnComplete: $("set-notify").checked,
@@ -1203,6 +1383,9 @@ $("form-settings").addEventListener("submit", async (e) => {
     debridToken: $("set-debrid").value.trim(),
     uiScale: setScale,
     videoDefault: setVideoDef,
+    videoSubtitles: $("set-subs").value.trim(),
+    videoSponsorblock: setSponsor,
+    videoEmbedInfo: $("set-vinfo").checked,
     apiEnabled: $("set-api").checked && !!$("set-api-secret").value.trim(),
     apiPort: clamp($("set-api-port").value, 1024, 65535, 6800),
     apiSecret: $("set-api-secret").value.trim(),
@@ -1220,6 +1403,8 @@ $("form-settings").addEventListener("submit", async (e) => {
     seedUntil: setSeed,
     whenDone: setWhenDone,
     startAt: setStartAt,
+    dailyStart: $("set-daily-start").value,
+    dailyEnd: $("set-daily-end").value,
   });
   $("dlg-settings").close();
   toast("Settings saved", "ok");

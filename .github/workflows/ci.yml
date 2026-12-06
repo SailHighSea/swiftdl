@@ -26,6 +26,8 @@ jobs:
       - name: Build the interface
         working-directory: app
         run: npm ci && npm run build
+      - name: Test browser handoff fallback
+        run: node tools/test_extension.cjs
       - run: cargo test --workspace
       - run: cargo build -p swiftdl-app
 

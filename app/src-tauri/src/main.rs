@@ -15,6 +15,8 @@ mod debrid;
 mod extract;
 mod ftp;
 mod rpc;
+mod phone;
+mod mcp;
 mod grabber;
 mod metalink;
 mod stream;
@@ -32,6 +34,14 @@ pub fn show_main_window(app: &AppHandle) {
         let _ = w.unminimize();
         let _ = w.show();
         let _ = w.set_focus();
+    }
+}
+
+/// Sets the main window's interface size, in percent (80-160).
+pub fn main_zoom(app: &AppHandle, percent: u32) {
+    let pct = if (80..=160).contains(&percent) { percent } else { 100 };
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.set_zoom(f64::from(pct) / 100.0);
     }
 }
 
@@ -70,6 +80,11 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     if native_host::is_native_host_launch(&args) {
         native_host::run();
+        return;
+    }
+    // Started by an AI assistant as its MCP server.
+    if mcp::is_mcp_launch(&args) {
+        mcp::run();
         return;
     }
     applog::install_panic_hook();
@@ -117,6 +132,7 @@ fn main() {
             if let Some(main) = app.get_webview_window("main") {
                 windows::polish(&main);
             }
+            main_zoom(app.handle(), mgr.settings().ui_scale);
             let tray_ok = match build_tray(app.handle()) {
                 Ok(()) => true,
                 Err(e) => {
@@ -125,19 +141,7 @@ fn main() {
                 }
             };
             mgr.start_ticker();
-            let api = mgr.settings();
-            if api.api_enabled && !api.api_secret.is_empty() {
-                // The network only gets in with a long secret.
-                let lan = api.api_lan && api.api_secret.len() >= 12;
-                if api.api_lan && !lan {
-                    crate::applog::line("local API: network access needs a secret of 12 or more characters; staying on this PC");
-                }
-                let addr = format!("{}:{}", if lan { "0.0.0.0" } else { "127.0.0.1" }, api.api_port);
-                match rpc::serve(&addr, Arc::new(mgr.clone()), api.api_secret, lan) {
-                    Ok(_) => crate::applog::line(&format!("local API listening on {addr}")),
-                    Err(e) => crate::applog::line(&format!("local API couldn't start on {addr}: {e}")),
-                }
-            }
+            rpc::start(&mgr);
             // Launched by the browser extension: show only the small
             // download window, like IDM. Started at sign-in: stay in the
             // tray. Otherwise open the main window.
@@ -155,6 +159,11 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::get_state,
+            commands::set_zoom,
+            commands::phone_link,
+            commands::connect_phone,
+            commands::restart_app,
+            commands::ai_setup,
             commands::probe_url,
             commands::probe_media,
             commands::tools_status,
@@ -171,6 +180,7 @@ fn main() {
             commands::grab_page,
             commands::add_metalink,
             commands::download_next,
+            commands::set_queue,
             commands::open_in_browser,
             commands::is_media_url,
             commands::is_torrent_url,
@@ -180,6 +190,7 @@ fn main() {
             commands::add_download,
             commands::pause,
             commands::resume,
+            commands::restart,
             commands::remove,
             commands::open_file,
             commands::open_folder,

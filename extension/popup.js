@@ -44,7 +44,13 @@ async function main() {
   $("site-on").onchange = () => chrome.runtime.sendMessage({ type: "toggle-site", tabId: tab.id, pageUrl: tab.url });
   $("open").onclick = () => chrome.runtime.sendMessage({ type: "show" }).then(() => window.close());
 
-  chrome.runtime.sendMessage({ type: "ping" }).then((r) => {
+  async function checkConnection() {
+    $("check-connection").disabled = true;
+    $("check-result").textContent = "Checking…";
+    let r;
+    try { r = await chrome.runtime.sendMessage({ type: "ping" }); }
+    catch { r = { ok: false, error: "The extension could not reach its background service. Reload the extension and try again." }; }
+
     $("status").className = `status ${r?.ok ? "ok" : "off"}`;
     $("status").querySelector("span").textContent = r?.ok ? "Connected" : "Not connected";
     $("missing").hidden = !!r?.ok;
@@ -58,7 +64,26 @@ async function main() {
     $("main").hidden = !r?.ok;
     $("open").hidden = !r?.ok;
     if (r?.via === "port") $("status").querySelector("span").textContent = "Connected (port)";
-  });
+    $("check-result").textContent = r?.ok
+      ? (r.via === "port" ? "SwiftDL responded through the port. This does not test a download." : "The browser helper responded. A download handoff has not been tested.")
+      : "Connection failed. Follow the steps below and check again.";
+    $("check-connection").disabled = false;
+  }
+  $("check-connection").onclick = checkConnection;
+  checkConnection();
+  const showHandoff = async () => {
+    const { lastHandoff } = await chrome.storage.local.get("lastHandoff");
+    if (!lastHandoff) return;
+    const messages = {
+      accepted: "Last browser download: accepted by SwiftDL through the port.",
+      helper: "Last browser download: sent to the helper. Check SwiftDL to confirm it arrived.",
+      browser: "Last browser download: SwiftDL could not accept it, so the browser was asked to download it.",
+      failed: "Last browser download: SwiftDL and the browser could not start it. Try the original link again.",
+    };
+    $("handoff-result").textContent = messages[lastHandoff.status] || "";
+  };
+  showHandoff();
+  chrome.storage.onChanged.addListener((changes, area) => { if (area === "local" && changes.lastHandoff) showHandoff(); });
 
   chrome.storage.local.get("api").then(({ api }) => {
     $("api-port").value = api?.port || "";

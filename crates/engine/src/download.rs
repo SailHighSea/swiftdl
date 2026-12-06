@@ -191,14 +191,19 @@ pub async fn run(
             download_segmented(client.clone(), req, &remote, size, &part, &state_path, progress, cancel, limiter)
                 .await?
         }
-        _ => download_single(client, req, &remote, &part, progress, cancel, limiter).await?,
+        _ => {
+            // A server may stop supporting ranges after a segmented transfer
+            // was paused. Do not truncate that recoverable partial file.
+            if !req.restart && part.exists() && state_path.exists() {
+                bail!("This server no longer allows resuming. The partial file has been kept. Try the original link again or choose a different file name.");
+            }
+            let _ = std::fs::remove_file(&state_path);
+            download_single(client, req, &remote, &part, progress, cancel, limiter).await?
+        },
     };
     if outcome == Outcome::Completed {
+        move_no_replace(&part, &req.dest)?;
         let _ = std::fs::remove_file(&state_path);
-        if req.dest.exists() {
-            std::fs::remove_file(&req.dest)?;
-        }
-        std::fs::rename(&part, &req.dest).with_context(|| format!("could not rename to {}", req.dest.display()))?;
     }
     Ok(outcome)
 }
@@ -215,12 +220,19 @@ async fn download_segmented(
     cancel: CancellationToken,
     limiter: Arc<SpeedLimiter>,
 ) -> Result<Outcome> {
-    let saved = (!req.restart && part.exists())
-        .then(|| SavedState::load(state_path))
-        .flatten()
-        .filter(|s| s.matches(&req.url, size, &remote.etag, &remote.last_modified));
+    let saved = if !req.restart && part.exists() {
+        let state = SavedState::load(state_path)
+            .context("Saved progress could not be read. The partial file has been kept. To start a separate download, choose a different file name.")?;
+        if !state.matches(&req.url, size, &remote.etag, &remote.last_modified) || std::fs::metadata(part)?.len() != size {
+            bail!("The saved progress no longer matches this file. The partial file has been kept. Check the link or choose a different file name for a new download.");
+        }
+        Some(state)
+    } else {
+        None
+    };
 
     let (file, ranges) = match saved {
+        Some(s) if s.segments.is_empty() => return Ok(Outcome::Completed),
         Some(s) => (OpenOptions::new().write(true).open(part)?, s.segments),
         None => {
             let file = OpenOptions::new().create(true).write(true).truncate(true).open(part)?;
@@ -299,6 +311,7 @@ async fn download_segmented(
     match result {
         Ok(true) if shared.remaining_bytes() == 0 => {
             shared.file.sync_all()?;
+            save()?;
             Ok(Outcome::Completed)
         }
         Ok(true) => bail!("workers finished but data is missing (this is a bug)"),
@@ -396,6 +409,10 @@ async fn fetch_range(shared: &Shared, url: &str, seg: &Segment, pos: u64, end: u
     if resp.status() != StatusCode::PARTIAL_CONTENT {
         bail!("expected 206 for a range request, got {}", resp.status());
     }
+    let content_range = resp.headers().get(header::CONTENT_RANGE).and_then(|h| h.to_str().ok()).unwrap_or("");
+    if !valid_content_range(content_range, pos, end, shared.progress.total.load(Ordering::Relaxed)) {
+        bail!("The server returned an unexpected byte range. The partial file has been kept; retry or download in your browser.");
+    }
     // Counted only while data is really flowing: a worker waiting to retry
     // after a refusal is not a connection (it used to be, so the app could say
     // "8 connections" while the server let just one through).
@@ -409,6 +426,55 @@ async fn fetch_range(shared: &Shared, url: &str, seg: &Segment, pos: u64, end: u
         }
     }
     Ok(())
+}
+
+fn valid_content_range(value: &str, start: u64, end: u64, total: u64) -> bool {
+    let Some(expected_last) = end.checked_sub(1) else { return false };
+    let Some((unit, rest)) = value.trim().split_once(' ') else { return false };
+    if !unit.eq_ignore_ascii_case("bytes") {
+        return false;
+    }
+    let Some((range, size)) = rest.trim_start().split_once('/') else { return false };
+    let Some((first, last)) = range.split_once('-') else { return false };
+    first.parse::<u64>() == Ok(start)
+        && last.parse::<u64>() == Ok(expected_last)
+        && size.parse::<u64>() == Ok(total)
+}
+
+/// Moves `part` to `dest` without overwriting an existing entry (including
+/// broken symlinks). `hard_link` refuses existing targets atomically on the
+/// same filesystem; filesystems without hard links fall back to checking
+/// `symlink_metadata` first.
+fn move_no_replace(part: &Path, dest: &Path) -> Result<()> {
+    const OCCUPIED: &str = "A file already exists at the destination. The downloaded data has been kept in the partial file; move or rename the existing file and retry.";
+    match std::fs::hard_link(part, dest) {
+        Ok(()) => {
+            let _ = std::fs::remove_file(part);
+            Ok(())
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => bail!("{OCCUPIED}"),
+        Err(_) => {
+            if std::fs::symlink_metadata(dest).is_ok() {
+                bail!("{OCCUPIED}");
+            }
+            std::fs::rename(part, dest).with_context(|| format!("could not rename to {}", dest.display()))
+        }
+    }
+}
+
+#[cfg(test)]
+mod range_response_tests {
+    use super::valid_content_range;
+
+    #[test]
+    fn requires_the_exact_requested_range_and_total() {
+        assert!(valid_content_range("bytes 10-19/100", 10, 20, 100));
+        assert!(valid_content_range("Bytes 10-19/100", 10, 20, 100));
+        assert!(!valid_content_range("bytes 0-0/100", 0, 0, 100));
+        for bad in ["bytes 0-9/100", "bytes 10-20/100", "bytes 10-19/101", "bytes 10-19/*", "garbage"] {
+            assert!(!valid_content_range(bad, 10, 20, 100), "{bad}");
+        }
+    }
 }
 
 /// Fallback for servers without range support: one plain sequential stream.
@@ -519,6 +585,24 @@ pub fn rebase_saved(dest: &Path, new_url: &str) -> bool {
     s.save(&path).is_ok()
 }
 
+/// How surely `remote` (a new address) is the same file a paused download
+/// saved progress for: `None` if it isn't (or nothing was saved),
+/// `Some(true)` if the size and a server validator (ETag or Last-Modified)
+/// agree, `Some(false)` if only the size does, which alone is too weak.
+pub fn saved_match(dest: &Path, remote: &crate::RemoteFile) -> Option<bool> {
+    let s = SavedState::load(&append_ext(dest, "swiftdl"))?;
+    let size = remote.size?;
+    if s.size != size || !remote.resumable {
+        return None;
+    }
+    let differs = |a: &Option<String>, b: &Option<String>| matches!((a, b), (Some(a), Some(b)) if a != b);
+    if differs(&s.etag, &remote.etag) || differs(&s.last_modified, &remote.last_modified) {
+        return None;
+    }
+    let agrees = |a: &Option<String>, b: &Option<String>| matches!((a, b), (Some(a), Some(b)) if a == b);
+    Some(agrees(&s.etag, &remote.etag) || agrees(&s.last_modified, &remote.last_modified))
+}
+
 pub fn saved_remaining(dest: &Path) -> Option<Vec<(u64, u64)>> {
     SavedState::load(&append_ext(dest, "swiftdl")).map(|s| s.segments)
 }
@@ -547,6 +631,33 @@ mod rebase_tests {
         assert_eq!(moved.segments, vec![(40, 100)]);
         let _ = std::fs::remove_file(append_ext(&dest, "swiftdl"));
         assert!(!rebase_saved(&dest, "https://x/f"), "nothing saved, nothing to move");
+    }
+
+    #[test]
+    fn tells_whether_a_new_link_is_the_same_file() {
+        let dest = std::env::temp_dir().join("swiftdl-match-test.bin");
+        let saved = |etag: Option<&str>| {
+            SavedState { url: "https://x/f?t=old".into(), size: 100, etag: etag.map(Into::into), last_modified: None, segments: vec![(40, 100)] }
+                .save(&append_ext(&dest, "swiftdl"))
+                .unwrap()
+        };
+        let remote = |size, etag: Option<&str>| crate::RemoteFile {
+            url: "https://x/f?t=new".into(),
+            size: Some(size),
+            resumable: true,
+            filename: "f.bin".into(),
+            etag: etag.map(Into::into),
+            last_modified: None,
+        };
+        saved(Some("e1"));
+        assert_eq!(saved_match(&dest, &remote(100, Some("e1"))), Some(true));
+        assert_eq!(saved_match(&dest, &remote(100, Some("e2"))), None, "a new version of the file");
+        assert_eq!(saved_match(&dest, &remote(101, Some("e1"))), None, "a different size");
+        assert_eq!(saved_match(&dest, &remote(100, None)), Some(false), "only the size to go on");
+        saved(None);
+        assert_eq!(saved_match(&dest, &remote(100, Some("e1"))), Some(false));
+        let _ = std::fs::remove_file(append_ext(&dest, "swiftdl"));
+        assert_eq!(saved_match(&dest, &remote(100, Some("e1"))), None, "nothing saved");
     }
 }
 
@@ -614,6 +725,68 @@ mod mirror_tests {
         assert!(got == *data, "the file must come out byte for byte");
         assert!(ha.load(Ordering::Relaxed) > 1 && hb.load(Ordering::Relaxed) > 1, "both good mirrors carried parts");
         assert_eq!(hc.load(Ordering::Relaxed), 1, "a mirror with the wrong size is only asked once, for the check");
+    }
+    #[tokio::test]
+    async fn completion_does_not_overwrite_an_existing_file() {
+        let data: Arc<Vec<u8>> = Arc::new(vec![42; 10000]);
+        let hits = Arc::new(AtomicUsize::new(0));
+        let url = serve(data.clone(), data.len(), false, hits.clone());
+        let dest = std::env::temp_dir().join(format!("swiftdl-conflict-{}.bin", std::process::id()));
+        let part = part_path(&dest);
+        let state_path = append_ext(&dest, "swiftdl");
+        std::fs::write(&dest, b"existing").unwrap();
+        let req = Request { url, dest: dest.clone(), connections: 2, headers: Default::default(), restart: true, mirrors: vec![], post_body: None };
+        let client = build_client().unwrap();
+        let result = run(&client, &req, Arc::new(Progress::default()), CancellationToken::new(), Arc::new(SpeedLimiter::new(0))).await;
+        assert!(result.is_err());
+        assert_eq!(std::fs::read(&dest).unwrap(), b"existing");
+        assert_eq!(std::fs::read(&part).unwrap(), *data);
+
+        // Moving the conflicting file and retrying finishes without re-downloading ranges.
+        std::fs::remove_file(&dest).unwrap();
+        let before_retry = hits.load(Ordering::Relaxed);
+        let retry = Request { restart: false, ..req };
+        let out = run(&client, &retry, Arc::new(Progress::default()), CancellationToken::new(), Arc::new(SpeedLimiter::new(0))).await.unwrap();
+        assert_eq!(out, Outcome::Completed);
+        assert_eq!(std::fs::read(&dest).unwrap(), *data);
+        assert_eq!(hits.load(Ordering::Relaxed), before_retry + 1, "only probes once on retry");
+        let _ = std::fs::remove_file(dest);
+        let _ = std::fs::remove_file(part);
+        let _ = std::fs::remove_file(state_path);
+    }
+
+    #[tokio::test]
+    async fn resumes_saved_bytes_and_preserves_mismatched_progress() {
+        let data: Arc<Vec<u8>> = Arc::new((0..10000u32).map(|i| (i % 251) as u8).collect());
+        let url = serve(data.clone(), data.len(), false, Arc::new(AtomicUsize::new(0)));
+        let dest = std::env::temp_dir().join(format!("swiftdl-resume-{}.bin", std::process::id()));
+        let part = part_path(&dest);
+        let state_path = append_ext(&dest, "swiftdl");
+        let mut partial = vec![0; data.len()];
+        partial[..4000].copy_from_slice(&data[..4000]);
+        std::fs::write(&part, &partial).unwrap();
+        SavedState { url: url.clone(), size: data.len() as u64, etag: None, last_modified: None, segments: vec![(4000, data.len() as u64)] }.save(&state_path).unwrap();
+        let req = Request { url: url.clone(), dest: dest.clone(), connections: 2, headers: Default::default(), restart: false, mirrors: vec![], post_body: None };
+        let client = build_client().unwrap();
+        let outcome = run(&client, &req, Arc::new(Progress::default()), CancellationToken::new(), Arc::new(SpeedLimiter::new(0))).await.unwrap();
+        assert_eq!(outcome, Outcome::Completed);
+        assert_eq!(std::fs::read(&dest).unwrap(), *data);
+
+        std::fs::write(&part, &partial).unwrap();
+        SavedState { url: url.clone(), size: data.len() as u64, etag: Some("old-version".into()), last_modified: None, segments: vec![(4000, data.len() as u64)] }.save(&state_path).unwrap();
+        let result = run(&client, &req, Arc::new(Progress::default()), CancellationToken::new(), Arc::new(SpeedLimiter::new(0))).await;
+        assert!(result.is_err());
+        assert_eq!(std::fs::read(&part).unwrap(), partial);
+
+        // Explicit restart recovers cleanly from mismatched saved progress.
+        let _ = std::fs::remove_file(&dest);
+        let restart_req = Request { restart: true, ..req };
+        let outcome = run(&client, &restart_req, Arc::new(Progress::default()), CancellationToken::new(), Arc::new(SpeedLimiter::new(0))).await.unwrap();
+        assert_eq!(outcome, Outcome::Completed);
+        assert_eq!(std::fs::read(&dest).unwrap(), *data);
+        let _ = std::fs::remove_file(dest);
+        let _ = std::fs::remove_file(part);
+        let _ = std::fs::remove_file(state_path);
     }
 }
 
