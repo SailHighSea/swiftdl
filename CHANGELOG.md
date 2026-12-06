@@ -6,6 +6,10 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- The in-page "Download video" button has a close (×) button that hides it until the
+  page is reloaded.
+
 ### Fixed
 - The Cancel and Save buttons are shown on the About tab again, so the update
   and debug-log switches there can be saved.
@@ -53,6 +57,89 @@ uses [Semantic Versioning](https://semver.org/).
   "Form (POST) downloads" switch in the extension popup turns this off so the
   browser handles them; the per-site switch already skips a whole site.
 - Show in folder on the download-complete window now closes the window.
+
+## [0.6.5] - 2026-12-05
+
+### Added
+- Check the browser extension's connection and see whether the last handoff reached SwiftDL or returned to the browser.
+- Publish SHA-256 checksums for release assets.
+- Filter files found on a page by name or address and see how many are selected.
+- Set a daily time window for starting queued downloads.
+- Create named download queues with their own concurrency limits.
+- Restart errored file downloads from scratch with **Start over** when saved progress cannot be resumed.
+
+### Fixed
+- Reject incorrect byte ranges and preserve partial downloads when saved progress no longer matches the file, the server stops supporting resume, or the destination becomes occupied.
+
+### Changed
+- Drag the video download button out of the way when it covers a site control (#31).
+
+## [0.6.2] - 2026-12-01
+
+### Fixed
+- With "Ask where to save each file" on, Chrome, Edge, Brave and other
+  Chromium browsers showed their Save As box next to SwiftDL's window. The
+  extension now takes the download before the browser shows that box.
+- Firefox, set to ask where to save files, showed its save box too. The
+  add-on now stops a file's response as it arrives and hands it to SwiftDL,
+  so the box never opens and the page you were on stays put.
+
+## [0.6.1] - 2026-11-30
+
+### Fixed
+- The app froze on every "Start download" in 0.6.0, on all systems (#32).
+
+## [0.6.0] - 2026-11-29
+
+### Added
+- **Connect an AI assistant** (Settings → Browser): SwiftDL is an MCP server,
+  so Claude and other assistants can add downloads ("download this video as
+  audio") and check, pause and resume them. Settings shows the line to paste
+  into Claude Code and the config for Claude Desktop. Videos added this way
+  start at once at the quality asked for, without a window.
+- **Connect your phone** (Settings → Browser): one button turns on the
+  connection and shows a QR code. Scan it on the same Wi-Fi and the phone
+  opens SwiftDL's remote page already signed in: send links to the PC, and
+  follow, pause and resume downloads.
+- **Video extras** (Settings → General): subtitles in the languages you list,
+  embedded in the video; SponsorBlock, to mark sponsor reads as chapters or
+  cut them out; and the title, channel, chapters and thumbnail saved into the
+  file (on by default). They're added after the video is downloaded, so a
+  problem with one never fails the download.
+- **Expired links continue automatically.** When a paused or failed download's
+  link has expired, clicking the download on the website again continues it
+  from where it stopped, with the new link and the browser's fresh cookies,
+  instead of starting a new download. It only does this when the new link is
+  the same file: the same size and server version (ETag or Last-Modified), or,
+  without those, also the same name. A download that fails because its link
+  expired now says so, and says what to do.
+- **Edit the categories** (#30): Settings → General → Categories sets each
+  category's folder (a name inside the download folder, a full path anywhere,
+  or empty for the download folder itself) and its file types. Typing a file
+  type into one category takes it out of the others.
+
+## [0.5.2] - 2026-11-29
+
+### Fixed
+- **The update banner's buttons didn't respond when the download list was
+  empty** (#20). The empty-list message covered them.
+- **Taskbar progress showed only on the main window** (#28). Each download's
+  own window now shows that download's progress on its taskbar button too, so
+  it's there when the main window is closed to the tray.
+
+## [0.5.1] - 2026-11-26
+
+### Added
+- **Download progress on the taskbar button** (#28): a bar for the running
+  downloads, or a pulse while their sizes aren't known yet.
+
+### Fixed
+- **Downloads from the browser didn't arrive when SwiftDL ran as
+  administrator** (#16). With Remote control on, the browser helper now hands
+  downloads over through SwiftDL's port first, and the extension tries a port
+  set in its popup before the helper.
+- **Interface size above 100% cut off the bottom of the window** when it was
+  enlarged or maximized (#29). The whole page is now zoomed by the app.
 
 ## [0.5.0] - 2026-11-24
 

@@ -31,11 +31,46 @@ impl SavedState {
         Ok(())
     }
 
-    /// True when this state describes the same remote file version.
+    /// Reject a changed or missing validator when the original response had one.
+    /// Servers that never supplied validators can still resume the same URL.
     pub fn matches(&self, url: &str, size: u64, etag: &Option<String>, last_modified: &Option<String>) -> bool {
         self.url == url
             && self.size == size
-            && (self.etag.is_none() || etag.is_none() || &self.etag == etag)
-            && (self.last_modified.is_none() || last_modified.is_none() || &self.last_modified == last_modified)
+            && self.etag.as_ref().is_none_or(|old| etag.as_ref() == Some(old))
+            && self.last_modified.as_ref().is_none_or(|old| last_modified.as_ref() == Some(old))
+            && self.valid_ranges()
+    }
+
+    fn valid_ranges(&self) -> bool {
+        let mut ranges = self.segments.clone();
+        ranges.sort_unstable();
+        ranges.iter().all(|&(start, end)| start < end && end <= self.size)
+            && ranges.windows(2).all(|pair| pair[0].1 <= pair[1].0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn saved() -> SavedState {
+        SavedState { url: "https://example.test/file".into(), size: 100, etag: Some("v1".into()), last_modified: None, segments: vec![(10, 40), (60, 100)] }
+    }
+
+    #[test]
+    fn refuses_missing_or_changed_validators() {
+        let state = saved();
+        assert!(state.matches(&state.url, 100, &Some("v1".into()), &None));
+        assert!(!state.matches(&state.url, 100, &None, &None));
+        assert!(!state.matches(&state.url, 100, &Some("v2".into()), &None));
+    }
+
+    #[test]
+    fn rejects_invalid_and_overlapping_ranges() {
+        let mut state = saved();
+        state.segments = vec![(10, 50), (40, 100)];
+        assert!(!state.matches(&state.url, 100, &state.etag, &None));
+        state.segments = vec![(10, 101)];
+        assert!(!state.matches(&state.url, 100, &state.etag, &None));
     }
 }

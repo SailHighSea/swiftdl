@@ -17,9 +17,11 @@ const hostOf = (url) => { try { return new URL(url).hostname.replace(/^www\./, "
 // chrome.storage.local "log").
 async function log(event) {
   console.log("SwiftDL:", event);
-  const { log: entries = [] } = await chrome.storage.local.get("log");
-  entries.push(`${new Date().toISOString()} ${event}`);
-  await chrome.storage.local.set({ log: entries.slice(-30) });
+  try {
+    const { log: entries = [] } = await chrome.storage.local.get("log");
+    entries.push(`${new Date().toISOString()} ${event}`);
+    await chrome.storage.local.set({ log: entries.slice(-30) });
+  } catch { /* Logging must never interrupt a download. */ }
 }
 
 // Firefox doesn't grant a Manifest V3 add-on its site access automatically;
@@ -52,8 +54,10 @@ async function apiCall(method, params = []) {
     return { ok: false, error: "SwiftDL isn't running, or its remote control is off (Settings > Remote control)" };
   }
   const body = await res.json().catch(() => null);
-  if (body?.error) return { ok: false, error: body.error.message === "Unauthorized" ? "The secret doesn't match the one in SwiftDL" : body.error.message };
-  return { ok: true, version: body?.result?.version };
+  if (res.ok === false || !body) return { ok: false, error: "SwiftDL did not accept the request" };
+  if (body.error) return { ok: false, error: body.error.message === "Unauthorized" ? "The secret doesn't match the one in SwiftDL" : body.error.message };
+  if (body.result === undefined) return { ok: false, error: "SwiftDL sent an unexpected response" };
+  return { ok: true, version: body.result?.version };
 }
 
 async function cookieHeader(url) {
@@ -81,33 +85,38 @@ async function sendToApp({ url, referrer, filename, post, qualities, pick }) {
   // closed. A start that fails once (the computer is busy, an update is
   // still being written) usually works a moment later, so try twice.
   let reply;
+  // A port set up in the popup comes first: the helper can start and say "ok"
+  // and still not reach an app that runs as administrator (#16).
+  if (await apiConfig()) {
+    reply = await apiCall("swiftdl.download", [message]);
+    if (reply.ok) return "port";
+    await log(`local API failed, trying the helper: ${reply.error}`);
+  }
   try {
     reply = await chrome.runtime.sendNativeMessage(HOST, message);
   } catch (e) {
     await log(`native host failed, retrying: ${e?.message || e}`);
     await new Promise((r) => setTimeout(r, 800));
-    try {
-      reply = await chrome.runtime.sendNativeMessage(HOST, message);
-    } catch (e2) {
-      // No helper registered (a portable copy, say): the app's local API is
-      // another way in, when it is switched on and the secret was entered.
-      if (!(await apiConfig())) throw e2;
-      await log(`using the local API instead: ${e2?.message || e2}`);
-      reply = await apiCall("swiftdl.download", [message]);
-    }
+    reply = await chrome.runtime.sendNativeMessage(HOST, message);
   }
   if (!reply?.ok) throw new Error(reply?.error || "SwiftDL did not accept the download");
+  return "helper";
 }
 
-const ping = () =>
-  chrome.runtime.sendNativeMessage(HOST, { type: "ping" })
-    .then((r) => ({ ok: !!r?.ok, version: r?.version }))
-    .catch(async (e) => {
-      const native = String(e?.message || e);
-      if (!(await apiConfig())) return { ok: false, error: native };
-      const r = await apiCall("aria2.getVersion");
-      return r.ok ? { ok: true, version: r.version, via: "port" } : { ok: false, error: r.error, native };
-    });
+// Report which connection works, including a helper that replied but rejected ping.
+async function ping() {
+  let nativeError = "";
+  try {
+    const reply = await chrome.runtime.sendNativeMessage(HOST, { type: "ping" });
+    if (reply?.ok) return { ok: true, version: reply.version, via: "helper" };
+    nativeError = reply?.error || "The helper did not accept the connection.";
+  } catch (e) {
+    nativeError = String(e?.message || e);
+  }
+  if (!(await apiConfig())) return { ok: false, error: nativeError };
+  const result = await apiCall("aria2.getVersion");
+  return result.ok ? { ok: true, version: result.version, via: "port" } : { ok: false, error: result.error, native: nativeError };
+}
 
 function flashBadge(text, color, tabId) {
   chrome.action.setBadgeBackgroundColor({ color });
@@ -228,57 +237,136 @@ const markBrowser = (u) => { if (typeof u === "string" && u.includes("#swiftdl-b
 chrome.tabs.onCreated.addListener((t) => markBrowser(t.pendingUrl || t.url));
 chrome.tabs.onUpdated.addListener((_id, info) => markBrowser(info.url));
 
-chrome.downloads.onCreated.addListener(async (item) => {
+// Whether SwiftDL should take this browser download.
+async function shouldTake(item) {
   const settings = await getSettings();
   const url = item.finalUrl || item.url;
-  await log(`created #${item.id} state=${item.state} ${url}`);
-  if (!settings.enabled || item.state !== "in_progress") return;
+  await log(`created #${item.id} state=${item.state}`);
+  if (!settings.enabled || item.state !== "in_progress") return false;
   // blob:, data: and file: URLs only exist inside the browser.
-  if (!/^https?:/i.test(url)) return;
-  if (Date.now() < bypassUntil) { bypassUntil = 0; await log(`#${item.id} Alt held: left to the browser`); return; }
-  if ([item.url, item.finalUrl, url].some((u) => u && (browserOnce.get(String(u).split("#")[0]) || 0) > Date.now())) { await log(`#${item.id} kept by the browser, as asked in SwiftDL`); return; }
-  if (await siteDisabled(item.referrer, url)) { await log(`#${item.id} site switched off: left to the browser`); return; }
-  if (settings.minSizeKB > 0 && item.totalBytes > 0 && item.totalBytes < settings.minSizeKB * 1024) return;
-
-  // Started by a form POST? Hand over the request body too, unless that's
-  // switched off or the request can't be repeated.
+  if (!/^https?:/i.test(url)) return false;
+  if (Date.now() < bypassUntil) { bypassUntil = 0; await log(`#${item.id} Alt held: left to the browser`); return false; }
+  if ([item.url, item.finalUrl, url].some((u) => u && (browserOnce.get(String(u).split("#")[0]) || 0) > Date.now())) { await log(`#${item.id} kept by the browser, as asked in SwiftDL`); return false; }
+  if (await siteDisabled(item.referrer, url)) { await log(`#${item.id} site switched off: left to the browser`); return false; }
+  if (settings.minSizeKB > 0 && item.totalBytes > 0 && item.totalBytes < settings.minSizeKB * 1024) return false;
+  // Started by a form POST? Only when that's switched on and the request can be repeated.
   const post = postFor(item.url, item.finalUrl);
   if (post && (!settings.capturePost || post === "unsupported")) {
     await log(`#${item.id} started by a POST: left to the browser${post === "unsupported" ? " (can't be repeated)" : ""}`);
-    return;
+    return false;
   }
+  return true;
+}
 
-  // Drop the browser's own download at once: while it lingers, the browser
-  // shows its save box or download bubble next to SwiftDL's window. If the app
-  // can't be reached, the browser is asked to download the file again. A POST
-  // can't be asked for again, so it is only paused until the app accepts it.
-  const { referrer, filename } = item;
+// Chromium browsers ask extensions for the file name before they show their
+// "Save as" box (with "Ask where to save each file" on) and wait for the
+// answer, so a download taken here never shows that box. Firefox has no such
+// step: there the download is taken as soon as it's created.
+const decidesFirst = !!chrome.downloads.onDeterminingFilename;
+if (decidesFirst) {
+  chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
+    (async () => {
+      let take = false;
+      try { take = await shouldTake(item); } catch {}
+      if (!take) return suggest();
+      await takeOver(item);
+    })();
+    return true; // answers later
+  });
+}
+
+// Firefox has no such step, and it shows its "What should Firefox do with
+// this file?" or save box before the download exists. So there the response
+// itself is stopped as it arrives, when it's a file to save rather than a page.
+if (!decidesFirst) {
+  try {
+    chrome.webRequest.onHeadersReceived.addListener(
+      fileResponse,
+      { urls: ["http://*/*", "https://*/*"], types: ["main_frame", "sub_frame"] },
+      ["blocking", "responseHeaders"],
+    );
+  } catch {} // no "webRequestBlocking" permission: onCreated below still works
+}
+
+// Types Firefox shows itself; any other application/* type is saved.
+const SHOWN = /^application\/(pdf|json|(.+\+)?xml|(x-)?javascript|ecmascript|wasm|ogg)$/;
+
+async function fileResponse(r) {
+  if (r.method !== "GET" || r.statusCode < 200 || r.statusCode > 299) return {};
+  const header = (name) => r.responseHeaders?.find((h) => h.name.toLowerCase() === name)?.value || "";
+  const disposition = header("content-disposition");
+  const type = header("content-type").split(";")[0].trim().toLowerCase();
+  const saved = /^\s*attachment/i.test(disposition) || (type.startsWith("application/") && !SHOWN.test(type));
+  if (!saved) return {};
+  const item = {
+    id: `r${r.requestId}`, url: r.url, state: "in_progress",
+    referrer: r.documentUrl || r.originUrl || "",
+    filename: dispositionName(disposition),
+    totalBytes: Number(header("content-length")) || 0,
+  };
+  if (!(await shouldTake(item))) return {};
+  handOver(item);
+  return { cancel: true };
+}
+
+// The file name in a Content-Disposition header, if it gives one.
+function dispositionName(value) {
+  const star = /filename\*\s*=\s*[^']*'[^']*'([^;]+)/i.exec(value);
+  if (star) { try { return decodeURIComponent(star[1].trim().replace(/^"|"$/g, "")); } catch {} }
+  const plain = /filename\s*=\s*("([^"]*)"|[^;]+)/i.exec(value);
+  return plain ? (plain[2] ?? plain[1]).trim() : "";
+}
+
+chrome.downloads.onCreated.addListener(async (item) => {
+  if (decidesFirst || !(await shouldTake(item))) return;
+  await takeOver(item);
+});
+
+async function takeOver(item) {
+  // A POST can't be asked for again, so it is only paused until the app
+  // accepts it; anything else is dropped at once, because while it lingers the
+  // browser shows its save box or download bubble next to SwiftDL's window.
+  const post = postFor(item.url, item.finalUrl);
   const drop = async () => {
     await chrome.downloads.cancel(item.id).catch(() => {});
     await chrome.downloads.erase({ id: item.id }).catch(() => {});
   };
   if (post) await chrome.downloads.pause(item.id).catch(() => {});
   else await drop();
+  const ok = await handOver(item, post);
+  if (post && ok) await drop();
+}
+
+// Gives the download to SwiftDL. If the app can't be reached, the browser is
+// asked to download the file again (and keeps it this time).
+async function handOver(item, post) {
+  const url = item.finalUrl || item.url;
+  const { referrer, filename } = item;
   try {
-    await sendToApp({
-      url: post ? post.url : url,
-      referrer,
-      filename: post?.filename || filename,
-      post: post || undefined,
-    });
-    if (post) await drop();
+    const via = await sendToApp({ url: post ? post.url : url, referrer, filename: post?.filename || filename, post: post || undefined });
     await log(`#${item.id} handed to SwiftDL`);
+    await chrome.storage.local.set({ lastHandoff: { status: via === "port" ? "accepted" : "helper", at: Date.now() } }).catch(() => {});
     flashBadge("✓", "#2f9e6a");
+    return true;
   } catch (err) {
     await log(`#${item.id} left to the browser: ${err?.message || err}`);
-    if (post) await chrome.downloads.resume(item.id).catch(() => {});
-    else {
-      browserOnce.set(url.split("#")[0], Date.now() + 60000);
-      await chrome.downloads.download({ url }).catch(() => {});
+    if (post) {
+      await chrome.downloads.resume(item.id).catch(() => {});
+      await chrome.storage.local.set({ lastHandoff: { status: "failed", at: Date.now() } }).catch(() => {});
+      flashBadge("!", "#dc4b4b");
+      return false;
+    }
+    browserOnce.set(url.split("#")[0], Date.now() + 60000);
+    try {
+      await chrome.downloads.download({ url });
+      await chrome.storage.local.set({ lastHandoff: { status: "browser", at: Date.now() } }).catch(() => {});
+    } catch {
+      await chrome.storage.local.set({ lastHandoff: { status: "failed", at: Date.now() } }).catch(() => {});
     }
     flashBadge("!", "#dc4b4b");
+    return false;
   }
-});
+}
 
 // ---------- media detection ----------
 // Per tab, the video/audio files and streams the page has loaded. Kept in

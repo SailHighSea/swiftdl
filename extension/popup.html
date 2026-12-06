@@ -8,8 +8,8 @@
 <body>
   <header>
     <img src="logo.svg" alt="" width="28" height="28">
-    <span class="id"><b>SwiftDL</b><span class="status" id="status"><i></i><span>Checking</span></span></span>
-    <button id="open" class="icon" title="Open SwiftDL">
+    <span class="id"><b>SwiftDL</b><span class="status" id="status" role="status" aria-live="polite"><i></i><span>Checking</span></span></span>
+    <button id="open" class="icon" type="button" title="Open SwiftDL" aria-label="Open SwiftDL">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>
     </button>
   </header>
@@ -45,6 +45,8 @@
 
     <p class="hint">Hold <kbd>Alt</kbd> while clicking to download in the browser</p>
   </main>
+
+  <div class="diagnostic"><button id="check-connection" class="btn" type="button">Check connection</button><span id="check-result" role="status" aria-live="polite"></span><span id="handoff-result" role="status" aria-live="polite"></span></div>
 
   <div class="missing" id="missing" hidden>
     <b>Can't reach SwiftDL</b>
