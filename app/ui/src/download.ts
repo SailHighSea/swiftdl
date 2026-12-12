@@ -92,10 +92,12 @@ async function confirmView(token: number) {
   try {
     info = await invoke("probe_url", { url: inc.url, headers });
     const suggested = /\.[a-z0-9]{2,5}$/i.test(inc.filename || "") ? inc.filename!.split(/[\\/]/).pop() : "";
-    $("c-name").value = suggested || info.filename;
-    $("c-cat").value = info.category;
-    $("c-tile").innerHTML = glyph(info.category, $("c-name").value);
-    setDir(info.dir);
+    const name = suggested || info.filename;
+    const category = suggested ? catOf(name, settings.categories) : info.category;
+    $("c-name").value = name;
+    $("c-cat").value = category;
+    $("c-tile").innerHTML = glyph(category, name);
+    setDir(suggested ? dirFor(category) : info.dir);
     $("c-size").innerHTML = `<span>${info.size != null ? bytes(info.size) : "Unknown size"}</span><span class="muted">${info.resumable ? `Resumable · up to ${settings.connections} connections` : "Can't resume · 1 connection"}</span>`;
     $("c-start").disabled = false;
   } catch (e) {
