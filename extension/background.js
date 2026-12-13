@@ -69,7 +69,8 @@ async function cookieHeader(url) {
   }
 }
 
-async function sendToApp({ url, referrer, filename, post, qualities, pick }) {
+// explicit: the user asked for SwiftDL, so its ignored file types don't apply.
+async function sendToApp({ url, referrer, filename, post, qualities, pick, explicit }) {
   const message = {
     type: "download",
     url,
@@ -80,6 +81,7 @@ async function sendToApp({ url, referrer, filename, post, qualities, pick }) {
     ...(post ? { method: "POST", body: post.body, contentType: post.contentType } : {}),
     // A video's qualities, read from the page, so the app needn't look them up.
     ...(qualities ? { qualities, pick } : {}),
+    ...(explicit ? { explicit: true } : {}),
   };
   // The browser starts SwiftDL for this message even when the app is
   // closed. A start that fails once (the computer is busy, an update is
@@ -559,7 +561,7 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   // The links the app takes: web, ftp and magnet (torrents).
   if (!url || !/^(https?|ftp|magnet):/i.test(url)) return flashBadge("!", "#dc4b4b", tab?.id);
   try {
-    await sendToApp({ url, referrer: info.pageUrl || tab?.url });
+    await sendToApp({ url, referrer: info.pageUrl || tab?.url, explicit: true });
     flashBadge("✓", "#2f9e6a", tab?.id);
   } catch (err) {
     await log(`context menu: could not reach the app: ${err?.message || err}`);
@@ -586,7 +588,7 @@ chrome.runtime.onMessage.addListener((msg, sender, respond) => {
         try { return { qualities: await streamQualities(msg.url) }; } catch (e) { return { qualities: null, error: String(e?.message || e) }; }
       case "grab":
         try {
-          await sendToApp({ url: msg.url, referrer: pageUrl, filename: msg.filename, qualities: msg.qualities, pick: msg.pick });
+          await sendToApp({ url: msg.url, referrer: pageUrl, filename: msg.filename, qualities: msg.qualities, pick: msg.pick, explicit: true });
           return { ok: true };
         } catch (e) {
           return { ok: false, error: String(e?.message || e) };
@@ -595,7 +597,7 @@ chrome.runtime.onMessage.addListener((msg, sender, respond) => {
         const { enabled } = await getSettings();
         if (!enabled || (await siteDisabled(pageUrl))) return { ok: false };
         try {
-          await sendToApp({ url: msg.url, referrer: pageUrl });
+          await sendToApp({ url: msg.url, referrer: pageUrl, explicit: true });
           flashBadge("✓", "#2f9e6a", tabId);
           return { ok: true };
         } catch (e) {

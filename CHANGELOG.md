@@ -7,6 +7,12 @@ uses [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- Settings and the welcome screen have a switch for opening magnet links and .torrent files with SwiftDL (Windows and
+  Linux). Turning it off removes SwiftDL's registration.
+- Settings has "Ignored file types": the browser keeps downloads of those types. Links sent to SwiftDL by hand are still
+  taken (the reloaded extension is needed for that).
+- The download list is one list, newest first, without status headings. The details panel no longer opens when you click a
+  download: a button at the top shows or hides it, and SwiftDL remembers the choice.
 - Merged upstream SwiftDL fixes made after 0.6.5 (#33, #36; see Fixed).
 - Merged upstream SwiftDL 0.5.1 to 0.6.5: AI assistant (MCP) and phone QR connections, video subtitles, SponsorBlock
   and embedded info, editable categories, expired links that continue, named queues, a daily start window, Start over,

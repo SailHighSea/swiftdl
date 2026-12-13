@@ -97,6 +97,10 @@ pub struct Settings {
     pub watch_clipboard: bool,
     /// Unpack finished .zip, .tar.gz and .7z files into a folder beside them.
     pub extract_archives: bool,
+    /// Open magnet links and .torrent files with SwiftDL.
+    pub torrent_links: bool,
+    /// File types the browser keeps for itself: lowercase, without the dot.
+    pub ignored_types: Vec<String>,
     /// Interface size in percent (90-150).
     pub ui_scale: u32,
     /// What a video link does: "ask" (the New download window), or start at once
@@ -153,6 +157,8 @@ impl Default for Settings {
             bind_address: String::new(),
             watch_clipboard: false,
             extract_archives: false,
+            torrent_links: true,
+            ignored_types: vec![],
             ui_scale: 100,
             video_default: "ask".into(),
             video_subtitles: String::new(),
@@ -194,6 +200,35 @@ impl Settings {
         } else {
             self.download_dir.join(folder)
         }
+    }
+
+    /// Why SwiftDL leaves this browser download alone, if its file type is
+    /// ignored. A link the user sent to SwiftDL by hand ("explicit") is taken.
+    pub fn ignored(&self, download: &serde_json::Value) -> Option<String> {
+        if download["explicit"].as_bool() == Some(true) {
+            return None;
+        }
+        let name = match download["filename"].as_str() {
+            Some(n) if !n.is_empty() => n,
+            _ => download["url"].as_str().unwrap_or("").split(['?', '#']).next().unwrap_or(""),
+        };
+        self.ignores(name)
+    }
+
+    pub fn ignores(&self, name: &str) -> Option<String> {
+        let name = name.to_lowercase();
+        let ext = self.ignored_types.iter().find(|e| name.strip_suffix(e.as_str()).is_some_and(|rest| rest.ends_with('.')))?;
+        Some(format!(".{ext} files are ignored in SwiftDL's settings. The browser keeps this download."))
+    }
+
+    pub fn tidy_ignored_types(&mut self) {
+        let mut seen = std::collections::HashSet::new();
+        self.ignored_types = std::mem::take(&mut self.ignored_types)
+            .iter()
+            .flat_map(|e| e.split([',', ' ', ';']))
+            .map(|e| e.trim().trim_start_matches('*').trim_start_matches('.').to_lowercase())
+            .filter(|e| !e.is_empty() && seen.insert(e.clone()))
+            .collect();
     }
 
     /// Cleans up the categories as saved: every built-in one is there once,
@@ -261,6 +296,22 @@ mod tests {
         assert_eq!(s.category_of("a.mp4"), "Video");
         assert!(!s.categories[1].extensions.contains(&"mp4".to_string()));
         assert_eq!(s.category_dir("Images"), PathBuf::from("/home/me/Downloads/Images"));
+    }
+
+    #[test]
+    fn ignored_file_types_stay_in_the_browser() {
+        use serde_json::json;
+        let mut s = Settings { ignored_types: vec!["*.PDF, .tar.gz".into(), "pdf".into(), " ".into()], ..Default::default() };
+        s.tidy_ignored_types();
+        assert_eq!(s.ignored_types, ["pdf", "tar.gz"]);
+        assert!(s.ignored(&json!({ "url": "https://a.example/get?id=1", "filename": "Report.Pdf" })).is_some());
+        assert!(s.ignored(&json!({ "url": "https://a.example/x.tar.gz?t=1", "filename": "" })).is_some());
+        assert!(s.ignored(&json!({ "url": "https://a.example/x.gz" })).is_none());
+        assert!(s.ignored(&json!({ "url": "https://a.example/pdf" })).is_none());
+        assert!(s.ignored(&json!({ "url": "https://a.example/a.pdf", "explicit": true })).is_none());
+        assert!(s.ignored(&json!({ "url": 5, "filename": null })).is_none());
+        let old: Settings = serde_json::from_str("{}").unwrap();
+        assert!(old.torrent_links && old.ignored_types.is_empty());
     }
 
     #[test]

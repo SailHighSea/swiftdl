@@ -118,8 +118,8 @@ fn main() {
             if let Err(e) = browser::register(&data_dir) {
                 applog::error(format!("browser integration not registered: {e:#}"));
             }
-            if let Err(e) = torrent::register_handlers() {
-                applog::error(format!("magnet and .torrent handlers not registered: {e:#}"));
+            if let Err(e) = torrent::set_handlers(mgr.settings().torrent_links) {
+                applog::error(format!("magnet and .torrent handlers not updated: {e:#}"));
             }
             if let Err(e) = browser::offer_extension(mgr.settings().offer_extension) {
                 applog::error(format!("could not offer the browser extension: {e:#}"));

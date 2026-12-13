@@ -51,7 +51,7 @@ Click a download in your browser and SwiftDL takes it from there, with your cook
 
 Everything lands in one place: live speed, every connection, queue, pause and resume.
 
-<p align="center"><img src="docs/assets/app-dark.png" width="1000" alt="SwiftDL main window: downloads grouped by status, with live speed, connections and a detail panel" /></p>
+<p align="center"><img src="docs/assets/app-dark.png" width="1000" alt="SwiftDL main window: the download list, with live speed, connections and a detail panel" /></p>
 
 ## Download
 
@@ -188,6 +188,10 @@ SwiftDL checks the file before downloading: its real name, size, type and whethe
 ### Torrents, file by file
 
 Open a magnet link or .torrent file and SwiftDL lists everything inside as a folder tree. Tick whole folders or single files, and give each a priority from Ultra High to Ultra Low, or Off to skip it. Higher-priority files download first; the rest start as soon as those finish.
+
+On Windows and Linux you can stop SwiftDL opening magnet links and .torrent files: turn off **Magnet links and .torrent files** on the welcome screen or in Settings.
+
+To leave some file types to the browser, list them under **Settings → Ignored file types** (like `pdf, jpg`). A link you send to SwiftDL yourself is still downloaded.
 
 <p align="center"><img src="docs/assets/window-torrent.png" width="620" alt="Torrent window: a folder tree with sizes and a priority for each file" /></p>
 

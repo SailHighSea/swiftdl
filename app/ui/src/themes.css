@@ -106,7 +106,6 @@
 :root[data-retro] .header { background: var(--bg); border-bottom: 1px solid var(--border); }
 :root[data-retro] .list { background: var(--panel); margin: 2px; box-shadow: var(--sunken); }
 :root[data-retro] .inspector { background: var(--bg); border-left: 1px solid var(--border); }
-:root[data-retro] .ghead { background: var(--group); backdrop-filter: none; }
 :root[data-retro] .onboard { background: var(--group); }
 :root[data-retro] .row { border-bottom: 1px solid color-mix(in srgb, var(--border) 25%, transparent); }
 :root[data-retro] .row:hover { background: var(--hover); }

@@ -15,6 +15,7 @@ const P: Record<string, string> = {
   chevRight: '<path d="m9.5 6 6 6-6 6"/>',
   magnet: '<path d="M6 4v8a6 6 0 0 0 12 0V4h-4v8a2 2 0 0 1-4 0V4z"/><path d="M6 8h4M14 8h4"/>',
   clearList: '<path d="M4 7h11M4 12h7M4 17h11"/><path d="m15.5 12.5 5 5M20.5 12.5l-5 5"/>',
+  panelRight: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M14.5 4.5v15"/>',
   chevUp: '<path d="m6 14.5 6-6 6 6"/>',
   x: '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
   folder: '<path d="M3.5 7.5A2 2 0 0 1 5.5 5.5H9l2 2h7.5a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>',

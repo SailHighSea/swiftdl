@@ -34,6 +34,7 @@
           <button class="sq-btn" id="btn-clear-done" title="Clear completed downloads" hidden><i data-icon="clearList"></i></button>
           <button class="ghost-btn" id="btn-pause-all"><i data-icon="pause"></i>Pause all</button>
           <button class="ghost-btn" id="btn-resume-all"><i data-icon="play"></i>Resume all</button>
+          <button class="sq-btn" id="btn-details" title="Show details" aria-label="Details panel" aria-pressed="false"><i data-icon="panelRight"></i></button>
           <button class="search-btn" id="btn-search"><i data-icon="search"></i><span>Search</span><kbd>Ctrl K</kbd></button>
           <span class="win-ctrls" id="win-ctrls">
             <button id="w-min" title="Minimize"><svg viewBox="0 0 10 10"><path d="M1 5h8" /></svg></button>
@@ -176,9 +177,11 @@
             <label class="set-row"><div class="sr-text"><b>Title and cover</b><span>Save the title, channel, chapters and thumbnail into video and music files</span></div><span class="switch"><input type="checkbox" id="set-vinfo"><i></i></span></label>
             <label class="set-row"><div class="sr-text"><b>Notifications</b><span>Notify me when a download finishes</span></div><span class="switch"><input type="checkbox" id="set-notify"><i></i></span></label>
             <label class="set-row"><div class="sr-text"><b>Watch the clipboard</b><span>When you switch to SwiftDL after copying a download link, offer to download it</span></div><span class="switch"><input type="checkbox" id="set-clip"><i></i></span></label>
+            <div class="set-row"><div class="sr-text"><b>Ignored file types</b><span>The browser keeps these, like pdf, jpg</span></div><input id="set-ignored" class="txt" placeholder="None" aria-label="Ignored file types" spellcheck="false" autocomplete="off"></div>
             <label class="set-row"><div class="sr-text"><b>Unpack archives</b><span>When a .zip, .tar.gz or .7z finishes, unpack it into a folder beside it</span></div><span class="switch"><input type="checkbox" id="set-extract"><i></i></span></label>
           </div>
           <div class="set-group">
+            <label class="set-row"><div class="sr-text"><b>Magnet links and .torrent files</b><span>Open them with SwiftDL</span></div><span class="switch"><input type="checkbox" id="set-torrent-links"><i></i></span></label>
             <div class="set-row col"><div class="sr-text"><b>After a torrent finishes</b><span>Sharing it back helps others download it. The download is ready either way.</span></div>
               <div class="seg" id="set-seed"><button type="button" data-v="stop">Stop sharing</button><button type="button" data-v="1">Until ratio 1</button><button type="button" data-v="2">Until ratio 2</button><button type="button" data-v="forever">Keep sharing</button></div></div>
           </div>
@@ -276,12 +279,13 @@
   <dialog id="dlg-welcome" class="modal guide">
     <form method="dialog">
       <h3>Welcome to SwiftDL</h3>
-      <p class="muted">Two quick things before you start. You can change both later in Settings.</p>
+      <p class="muted">A few quick things before you start. You can change them later in Settings.</p>
       <div class="set-row col"><div class="sr-text"><b>Choose a look</b><span>System follows your computer's light or dark setting.</span></div>
         <div class="seg theme-seg" id="welcome-theme"><button type="button" data-v="system">System</button><button type="button" data-v="light">Light</button><button type="button" data-v="dark">Dark</button><button type="button" data-v="flat98">Flat 98</button><button type="button" data-v="win98">Win98</button><button type="button" data-v="system7">Mac System 7</button><button type="button" data-v="platinum">Mac Platinum</button><button type="button" data-v="cde">Linux CDE</button><button type="button" data-v="gnome2">Linux GNOME 2</button></div></div>
       <div class="set-row col"><div class="sr-text"><b>Video tools</b><span id="welcome-tools-info">yt-dlp, deno and ffmpeg let SwiftDL download from YouTube and other video sites. They are saved next to SwiftDL's data.</span></div>
         <div class="tools-bar" id="welcome-tools-bar" hidden><div class="p-bar"><i></i></div><span class="muted" id="welcome-tools-note"></span></div>
         <div><button type="button" class="btn sm primary" id="welcome-tools-go">Download tools</button></div></div>
+      <label class="set-row"><div class="sr-text"><b>Magnet links and .torrent files</b><span>Open them with SwiftDL</span></div><span class="switch"><input type="checkbox" id="welcome-torrent-links"><i></i></span></label>
       <div class="confirm-foot">
         <button value="close" class="btn primary" id="welcome-done">Get started</button>
       </div>

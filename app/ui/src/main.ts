@@ -78,21 +78,9 @@ function visible() {
   return state.items.filter((it) => (v ? v.test(it) : it.category === state.view) &&
     (!q || it.filename.toLowerCase().includes(q) || it.url.toLowerCase().includes(q)));
 }
-const GROUPS: [Status, string][] = [
-  ["downloading", "Downloading"], ["queued", "Queued"], ["paused", "Paused"], ["error", "Failed"], ["completed", "Completed"],
-];
-function grouped(list: Item[]) {
-  return GROUPS.map(([s, title]) => {
-    const items = list.filter((i) => i.status === s);
-    // Waiting downloads are listed in the order they will start.
-    const queue = new Map(state.items.map((i, n) => [i.id, n]));
-    items.sort(s === "completed" ? (a, b) => (b.completedAt || 0) - (a.completedAt || 0)
-      : s === "queued" ? (a, b) => (queue.get(a.id) || 0) - (queue.get(b.id) || 0)
-      : (a, b) => b.addedAt - a.addedAt);
-    return { s, title, items };
-  }).filter((g) => g.items.length);
-}
-const orderIds = () => grouped(visible()).flatMap((g) => g.items.map((i) => i.id));
+// One flat list, newest first: a row keeps its place as its status changes.
+const sorted = (list: Item[]) => [...list].sort((a, b) => b.addedAt - a.addedAt);
+const orderIds = () => sorted(visible()).map((i) => i.id);
 
 // ---------- charts ----------
 function areaChart(canvas: HTMLCanvasElement, data: number[], { grid = false, fill = true } = {}) {
@@ -185,7 +173,7 @@ function renderHeader(list: Item[]) {
 
 // ---------- list ----------
 interface RowEl extends HTMLDivElement { _c: HTMLElement[]; _k: string[] }
-const rowEls = new Map<number, RowEl>(), headEls = new Map<string, HTMLDivElement>();
+const rowEls = new Map<number, RowEl>();
 function makeRow(id: number): RowEl {
   const el = document.createElement("div") as RowEl;
   el.className = "row"; el.dataset.id = String(id);
@@ -217,19 +205,11 @@ function updateRow(el: RowEl, it: Item) {
 function renderList() {
   const list = visible();
   const nodes = [];
-  for (const g of grouped(list)) {
-    let h = headEls.get(g.s);
-    if (!h) { h = document.createElement("div"); h.className = "ghead"; headEls.set(g.s, h); }
-    const right = g.s === "downloading" ? speed(g.items.reduce((s, i) => s + (i.speed || 0), 0)) : g.s === "completed" ? bytes(g.items.reduce((s, i) => s + (i.size || 0), 0)) : "";
-    const html = `${statusIcon({ status: g.s, size: 4, downloaded: 3 })}<span>${g.title}</span><span class="gc">${g.items.length}</span><span class="gr">${right}</span>`;
-    if (h.innerHTML !== html) h.innerHTML = html;
-    nodes.push(h);
-    for (const it of g.items) {
-      let el = rowEls.get(it.id);
-      if (!el) { el = makeRow(it.id); rowEls.set(it.id, el); }
-      updateRow(el, it);
-      nodes.push(el);
-    }
+  for (const it of sorted(list)) {
+    let el = rowEls.get(it.id);
+    if (!el) { el = makeRow(it.id); rowEls.set(it.id, el); }
+    updateRow(el, it);
+    nodes.push(el);
   }
   for (const id of rowEls.keys()) if (!byId(id)) rowEls.delete(id);
   const root = $("rows");
@@ -247,17 +227,34 @@ function renderList() {
 
 // ---------- inspector ----------
 let insKey: string | null = null;
+// The details panel opens only from its button, and stays as the user left it.
+const DETAILS_KEY = "swiftdl.details";
+let showDetails = false;
+try { showDetails = localStorage.getItem(DETAILS_KEY) === "1"; } catch {}
+function setDetails(on: boolean) {
+  showDetails = on;
+  try { localStorage.setItem(DETAILS_KEY, on ? "1" : "0"); } catch {}
+  render();
+}
 function renderInspector() {
   const panel = $("inspector");
+  const btn = $("btn-details");
+  btn.classList.toggle("on", showDetails);
+  btn.setAttribute("aria-pressed", String(showDetails));
+  btn.title = showDetails ? "Hide details" : "Show details";
   const it = byId(state.selected);
-  if (!it) { panel.hidden = true; insKey = null; return; }
-  panel.hidden = false;
+  panel.hidden = !showDetails;
+  if (!showDetails || !it) {
+    insKey = null;
+    if (showDetails) panel.innerHTML = `<div class="ins-none">Select one download to see its details.</div>`;
+    return;
+  }
   const key = `${it.id}:${it.status}`;
   const dl = it.status === "downloading";
   if (insKey !== key) {
     insKey = key;
     panel.innerHTML = `<div class="ins-scroll">
-        <div class="ins-top"><span class="ins-glyph">${icon(cat(it).icon)}</span><div class="ins-head"><div class="ins-title">${esc(it.filename)}</div><div class="ins-meta" id="ins-chips"></div></div><button class="sq-btn" data-ins="close" title="Close (Esc)">${icon("x")}</button></div>
+        <div class="ins-top"><span class="ins-glyph">${icon(cat(it).icon)}</span><div class="ins-head"><div class="ins-title">${esc(it.filename)}</div><div class="ins-meta" id="ins-chips"></div></div><button class="sq-btn" data-ins="close" title="Hide details">${icon("x")}</button></div>
         <div class="ins-sec"><div class="ins-sec-head">Progress<span id="ins-pct"></span></div><div class="segbar" id="ins-bar"></div><dl class="props" id="ins-stats"></dl></div>
         <div class="ins-sec" id="ins-graph-sec"><div class="ins-sec-head">Speed<span id="ins-peak"></span></div><canvas id="ins-graph"></canvas></div>
         <div class="ins-sec"><div class="ins-sec-head">Details</div><dl class="props" id="ins-props"></dl></div>
@@ -621,7 +618,7 @@ $("rows").addEventListener("contextmenu", (e) => {
   if (!state.sel.has(it.id)) select(it.id, false);
   itemMenu(it, e.clientX, e.clientY);
 });
-$("list").addEventListener("mousedown", (e) => { if (!target(e).closest<HTMLElement>(".row") && !target(e).closest<HTMLElement>(".ghead") && !target(e).closest<HTMLElement>(".empty") && state.sel.size) clearSel(); });
+$("list").addEventListener("mousedown", (e) => { if (!target(e).closest<HTMLElement>(".row") && !target(e).closest<HTMLElement>(".empty") && state.sel.size) clearSel(); });
 $("inspector").addEventListener("change", async (e) => {
   const input = target(e) as HTMLSelectElement;
   const it = byId(state.selected);
@@ -632,7 +629,7 @@ $("inspector").addEventListener("change", async (e) => {
 $("inspector").addEventListener("click", (e) => {
   const b = target(e).closest<HTMLElement>("[data-ins]");
   if (!b) return;
-  if (b.dataset.ins === "close") { clearSel(); return; }
+  if (b.dataset.ins === "close") { setDetails(false); return; }
   act(b.dataset.ins!, byId(state.selected), b);
 });
 $("nav").addEventListener("click", (e) => {
@@ -644,6 +641,7 @@ $("btn-clear-done").onclick = () => {
   const done = visible().filter((i) => i.status === "completed");
   askDelete(done, `Clear ${done.length === 1 ? "this completed download" : `${done.length} completed downloads`}?`);
 };
+$("btn-details").onclick = () => setDetails(!showDetails);
 $("btn-pause-all").onclick = () => pause(visible().filter(isActive).map((i) => i.id));
 $("btn-resume-all").onclick = () => resume(visible().filter((i: Item) => i.status === "paused" || i.status === "error").map((i) => i.id));
 $("btn-add").onclick = $("empty-add").onclick = () => openComposer();
@@ -1122,6 +1120,8 @@ function openSettings(tab = "general") {
   $("set-progress-win").checked = s.showProgressWindow;
   $("set-tray").checked = s.closeToTray;
   $("set-start").checked = s.startWithSystem;
+  $("set-torrent-links").checked = s.torrentLinks;
+  $("set-ignored").value = (s.ignoredTypes || []).join(", ");
   $("set-autoupdate").checked = s.autoUpdateCheck;
   $("set-devchannel").checked = s.includeDevBuilds;
   $("set-debuglog").checked = s.debugLog;
@@ -1398,6 +1398,8 @@ $("form-settings").addEventListener("submit", async (e) => {
     showProgressWindow: $("set-progress-win").checked,
     closeToTray: $("set-tray").checked,
     startWithSystem: $("set-start").checked,
+    torrentLinks: $("set-torrent-links").checked,
+    ignoredTypes: parseExts($("set-ignored").value),
     autoUpdateCheck: $("set-autoupdate").checked,
     includeDevBuilds: $("set-devchannel").checked,
     debugLog: $("set-debuglog").checked,
@@ -1433,7 +1435,7 @@ $("welcome-tools-go").onclick = async () => {
   }
 };
 // Escape counts as "Get started" too.
-$("dlg-welcome").addEventListener("close", () => saveSettings({ ...settings(), welcomeDone: true }));
+$("dlg-welcome").addEventListener("close", () => saveSettings({ ...settings(), welcomeDone: true, torrentLinks: $("welcome-torrent-links").checked }));
 async function maybeWelcome() {
   if (settings().welcomeDone) return;
   const t = await call("tools_status").catch(() => null);
@@ -1443,6 +1445,7 @@ async function maybeWelcome() {
     return;
   }
   renderWelcomeTheme();
+  $("welcome-torrent-links").checked = settings().torrentLinks;
   $("dlg-welcome").showModal();
 }
 
@@ -1548,6 +1551,7 @@ async function boot() {
   state.version = s.version;
   $("version").textContent = `Version ${s.version}${info?.tag && info.tag !== `v${s.version}` ? ` (${info.tag})` : ""}`;
   if (info?.logFile) $("log-path").textContent = info.logFile;
+  if (/Mac/i.test(navigator.userAgent)) for (const id of ["set-torrent-links", "welcome-torrent-links"]) $(id).closest<HTMLElement>(".set-row")!.hidden = true;
   $("set-start-title").textContent = /Windows/i.test(navigator.userAgent) ? "Start with Windows" : "Start when I sign in";
   scheduleUpdateChecks();
   ingest(s.items);

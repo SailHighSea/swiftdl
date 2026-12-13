@@ -60,6 +60,10 @@ export interface Settings {
   theme: "system" | "light" | "dark" | string;
   seedUntil: "stop" | "1" | "2" | "forever" | string;
   startWithSystem: boolean;
+  /** Open magnet links and .torrent files with SwiftDL. */
+  torrentLinks: boolean;
+  /** File types the browser keeps for itself. */
+  ignoredTypes: string[];
   autoUpdateCheck: boolean;
   includeDevBuilds: boolean;
   debugLog: boolean;

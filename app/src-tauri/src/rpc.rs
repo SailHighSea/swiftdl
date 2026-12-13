@@ -38,6 +38,9 @@ impl Backend for Arc<DownloadManager> {
     }
 
     fn hand_over(&self, download: Value) -> Result<(), String> {
+        if let Some(why) = self.settings().ignored(&download) {
+            return Err(why);
+        }
         let mut inc: crate::manager::Incoming = serde_json::from_value(download).map_err(|e| format!("bad download: {e}"))?;
         let trimmed = inc.url.trim().to_string();
         if !allowed_handover_url(&trimmed) {

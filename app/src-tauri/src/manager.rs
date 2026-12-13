@@ -415,6 +415,12 @@ impl DownloadManager {
 
     pub fn set_settings(self: &Arc<Self>, mut settings: Settings) {
         settings.tidy_categories();
+        settings.tidy_ignored_types();
+        if settings.torrent_links != self.settings().torrent_links {
+            if let Err(e) = crate::torrent::set_handlers(settings.torrent_links) {
+                crate::applog::error(format!("could not change magnet and .torrent handlers: {e:#}"));
+            }
+        }
         crate::media::set_proxy(&settings.proxy);
         crate::media::set_bind(&settings.bind_address);
         self.apply_limit(settings.speed_limit_kib);
