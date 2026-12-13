@@ -7,6 +7,7 @@ uses [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- Merged upstream SwiftDL fixes made after 0.6.5 (#33, #36; see Fixed).
 - Merged upstream SwiftDL 0.5.1 to 0.6.5: AI assistant (MCP) and phone QR connections, video subtitles, SponsorBlock
   and embedded info, editable categories, expired links that continue, named queues, a daily start window, Start over,
   filtering files found on a page, an extension connection check, no browser Save As box beside SwiftDL's window,
@@ -15,6 +16,8 @@ uses [Semantic Versioning](https://semver.org/).
   page is reloaded.
 
 ### Fixed
+- Extensionless direct media links (such as CDN video URLs with `Content-Type: video/mp4`) now infer their file extension and are sorted into the matching category folder instead of Other (#36).
+- Right-click → "Download with SwiftDL" on a magnet link (or an ftp:// link) now sends the link to SwiftDL instead of flashing an error (#33).
 - Firefox add-on: Android now requires Firefox 142 (where `data_collection_permissions` is supported); desktop stays at 140.
 - Firefox add-on: the file type taken from a server's `Content-Type` is stripped to letters and digits before it is shown, and
   signing waits up to an hour for Mozilla's approval instead of 15 minutes.

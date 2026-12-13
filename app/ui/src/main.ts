@@ -5,7 +5,7 @@ import "./styles.css";
 import "./themes.css";
 import { invoke, listen, currentWindow, $ } from "./api";
 import type { Item, Settings, IntegrationStatus, BrowserStatus, Incoming, ProbeInfo, Header, Status, Commands, UpdateInfo, PhoneLink } from "./api";
-import { icon, CATS, catOf, parts, bytes, speed, dur, when, esc, host, segBar, defaultCategories, isAbsolute } from "./util";
+import { icon, CATS, catOf, catDir, parts, bytes, speed, dur, when, esc, host, segBar, defaultCategories, isAbsolute } from "./util";
 import type { Category } from "./util";
 
 const appWindow = currentWindow();
@@ -860,12 +860,16 @@ async function probe() {
   try {
     const info = await invoke("probe_url", { url, headers: add.headers });
     if (seq !== add.seq) return;
-    add.info = info;
-    if (!add.dirTouched) add.dir = info.dir;
+    const suggested = /\.[a-z0-9]{2,5}$/i.test(add.suggest) ? add.suggest.split(/[\\/]/).pop()! : "";
+    const name = suggested || info.filename;
+    const category = suggested ? catOf(name, settings().categories) : info.category;
+    const resolved = suggested ? { ...info, filename: name, category, dir: catDir(settings(), category) } : info;
+    add.info = resolved;
+    if (!add.dirTouched) add.dir = resolved.dir;
     // A name from the extension (e.g. the video page's title) beats a
     // generic server name like "videoplayback".
-    $("add-filename").value = /\.[a-z0-9]{2,5}$/i.test(add.suggest) ? add.suggest : info.filename;
-    $("add-tile").innerHTML = ftile(info);
+    $("add-filename").value = name;
+    $("add-tile").innerHTML = ftile(resolved);
     $("add-sub").textContent = host(url);
     $("add-file").hidden = false;
     renderChips();
