@@ -1521,7 +1521,9 @@ function renderUpdate(busy = false) {
   try { skipped = localStorage.getItem(SKIP_KEY) || ""; } catch {}
   card.hidden = !update || update.tag === skipped;
   if (card.hidden || !update) return;
-  const install = update.asset ? (update.asset.endsWith(".exe") ? "Install and restart" : "Download") : "Get it";
+  // Windows updates itself: the installer, or a portable copy's own zip.
+  const inPlace = /\.exe$|_windows-\w+-portable\.zip$/.test(update.asset || "");
+  const install = update.asset ? (inPlace ? "Install and restart" : "Download") : "Get it";
   card.innerHTML = `<span class="ob-icon">${icon("download")}</span>
     <span class="ob-text"><b>SwiftDL ${esc(update.tag)} is available</b>${busy ? "Downloading the update…" : "You have " + esc(state.version)}</span>
     <span class="ob-actions">${busy ? "" : `<button class="link-btn" data-notes>What's new</button><button class="link-btn" data-install>${install}</button><button class="sq-btn" data-skip title="Skip this version">${icon("x")}</button>`}</span>`;

@@ -439,15 +439,27 @@ pub fn tools_note() -> Option<String> {
     crate::media::SETUP_NOTE.lock().unwrap().clone()
 }
 
-/// Installs a release: on Windows downloads and runs the installer, then quits
-/// so it can replace this app; elsewhere opens the download in the browser.
+/// Installs a release. On Windows an installed copy downloads and runs the
+/// installer, then quits so it can be replaced; a portable copy replaces its
+/// own files and restarts. Elsewhere opens the download in the browser.
 #[tauri::command]
 pub async fn install_update(m: Mgr<'_>, url: String) -> Result<(), String> {
-    if cfg!(windows) && url.ends_with(".exe") {
-        crate::updater::run_installer(m.client(), &url).await.map_err(|e| {
-            crate::applog::line(&format!("update install failed: {e:#}"));
-            format!("{e:#}")
-        })?;
+    let portable = crate::browser::portable_dir().is_some();
+    let failed = |e: anyhow::Error| {
+        crate::applog::line(&format!("update install failed: {e:#}"));
+        format!("{e:#}")
+    };
+    if cfg!(windows) && portable && url.ends_with("-portable.zip") {
+        let exe = crate::updater::update_portable(m.client(), &url).await.map_err(failed)?;
+        m.save();
+        // Let go of the single-instance lock, or the new copy just hands over
+        // to this one and closes.
+        tauri_plugin_single_instance::destroy(m.app_handle());
+        std::process::Command::new(&exe).spawn().map_err(|e| format!("updated, but could not restart: {e}"))?;
+        m.app_handle().exit(0);
+        Ok(())
+    } else if cfg!(windows) && !portable && url.ends_with(".exe") {
+        crate::updater::run_installer(m.client(), &url).await.map_err(failed)?;
         m.save();
         m.app_handle().exit(0);
         Ok(())

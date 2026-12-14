@@ -11,6 +11,7 @@ uses [Semantic Versioning](https://semver.org/).
   Linux). Turning it off removes SwiftDL's registration.
 - Settings has "Ignored file types": the browser keeps downloads of those types. Links sent to SwiftDL by hand are still
   taken (the reloaded extension is needed for that).
+- Releases get their `SHA256SUMS.txt` again: the checksums job was not told which release to read.
 - The download list is one list, newest first, without status headings. The details panel no longer opens when you click a
   download: a button at the top shows or hides it, and SwiftDL remembers the choice.
 - Merged upstream SwiftDL fixes made after 0.6.5 (#33, #36; see Fixed).
@@ -22,6 +23,8 @@ uses [Semantic Versioning](https://semver.org/).
   page is reloaded.
 
 ### Fixed
+- Updating a portable copy no longer runs the setup program. On Windows it replaces the files in the portable folder
+  and restarts (`data` is left alone); on macOS and Linux it offers the portable download.
 - Extensionless direct media links (such as CDN video URLs with `Content-Type: video/mp4`) now infer their file extension and are sorted into the matching category folder instead of Other (#36).
 - Right-click → "Download with SwiftDL" on a magnet link (or an ftp:// link) now sends the link to SwiftDL instead of flashing an error (#33).
 - Firefox add-on: Android now requires Firefox 142 (where `data_collection_permissions` is supported); desktop stays at 140.

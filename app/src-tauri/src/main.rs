@@ -92,6 +92,10 @@ fn main() {
     if let Some(dir) = browser::portable_dir() {
         // SAFETY: nothing else is running yet.
         unsafe { std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", dir.join("data").join("webview")) };
+        #[cfg(windows)]
+        if let Ok(exe) = std::env::current_exe() {
+            updater::remove_old_programs(&exe);
+        }
     }
 
     tauri::Builder::default()

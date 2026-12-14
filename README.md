@@ -64,6 +64,8 @@ Everything lands in one place: live speed, every connection, queue, pause and re
 | **macOS** (Apple silicon and Intel) | `SwiftDL_*_macos-universal-portable.zip`, open `SwiftDL.app` (right-click, **Open**, the first time) |
 | **Linux** (needs WebKitGTK 4.1) | `SwiftDL_*_linux-x64-portable.tar.gz`, run `./SwiftDL` |
 
+On Windows, **Install and restart** updates a portable copy in its own folder and leaves `data` alone. On macOS and Linux, download the new portable archive and copy its files over the old ones.
+
 **Installers** come with tagged releases: Windows `.exe` or `.msi` (per user, no admin rights needed), macOS `.dmg`, and Linux `.AppImage`, `.deb` or `.rpm`.
 
 Get them from the [Releases page](https://github.com/harshsinghsv/swiftdl/releases). Builds named like `v0.3.1-dev1` are pre-releases made from the `dev` branch.
