@@ -532,15 +532,21 @@ mod tests {
         };
         let good = format!("sha256:{}", "AB".repeat(32));
         let cpu = if cfg!(target_arch = "aarch64") { "arm64" } else { "x64" };
-        let setup = format!("SwiftDL_99_{cpu}-setup.exe");
-        let up = to_update(release(&setup, Some(good.clone())), false);
+        // Linux and macOS pick no setup program, so the portable download is
+        // the one every platform has.
+        let os = if cfg!(windows) { "windows" } else if cfg!(target_os = "macos") { "macos" } else { "linux" };
+        let cpu = if cfg!(target_os = "macos") { "universal" } else { cpu };
+        let zip = format!("SwiftDL_v99_{os}-{cpu}-portable.zip");
+        let up = to_update(release(&zip, Some(good.clone())), true);
         assert_eq!(up.can_install, cfg!(windows));
         assert_eq!(up.digest.as_deref(), Some("ab".repeat(32).as_str()));
         for bad in [None, Some("sha512:00".to_string()), Some("ab".repeat(32))] {
-            assert!(!to_update(release(&setup, bad), false).can_install);
+            assert!(!to_update(release(&zip, bad), true).can_install);
         }
-        let zip = format!("SwiftDL_v99_windows-{cpu}-portable.zip");
-        assert_eq!(to_update(release(&zip, Some(good)), true).can_install, cfg!(windows));
+        if cfg!(windows) {
+            let setup = format!("SwiftDL_99_{cpu}-setup.exe");
+            assert!(to_update(release(&setup, Some(good)), false).can_install);
+        }
         assert_eq!(parse_digest(""), None);
     }
 
