@@ -32,6 +32,11 @@
         <div class="h-title" data-tauri-drag-region><span class="h-icon" id="h-icon"></span><span id="h-name">All downloads</span><span class="h-count" id="h-count"></span></div>
         <div class="h-actions">
           <button class="sq-btn" id="btn-clear-done" title="Clear completed downloads" hidden><i data-icon="clearList"></i></button>
+          <div class="seg sort-seg" id="sort-list" role="group" aria-label="Sort downloads">
+            <button type="button" data-v="name">Name</button>
+            <button type="button" data-v="date" class="on">Date</button>
+            <button type="button" data-v="size">Size</button>
+          </div>
           <button class="ghost-btn" id="btn-pause-all"><i data-icon="pause"></i>Pause all</button>
           <button class="ghost-btn" id="btn-resume-all"><i data-icon="play"></i>Resume all</button>
           <button class="sq-btn" id="btn-details" title="Show details" aria-label="Details panel" aria-pressed="false"><i data-icon="panelRight"></i></button>
@@ -258,7 +263,9 @@
             <p><a href="#" class="repo-link" id="repo-link"><i data-icon="link"></i>github.com/SailHighSea/swiftdl</a></p></div>
           <div class="set-group">
             <div class="set-row"><div class="sr-text"><b>Updates</b><span id="update-status">Not checked yet</span></div><button type="button" class="btn sm" id="update-check">Check for updates</button></div>
-            <label class="set-row"><div class="sr-text"><b>Check automatically</b><span>Look for a new version when SwiftDL starts, and every few hours</span></div><span class="switch"><input type="checkbox" id="set-autoupdate"><i></i></span></label>
+            <label class="set-row"><div class="sr-text"><b>Check automatically</b><span>Look for a new version when SwiftDL starts, and every so often</span></div><span class="switch"><input type="checkbox" id="set-autoupdate"><i></i></span></label>
+            <div class="set-row col"><div class="sr-text"><b>Check interval</b><span>How often to look for a newer release</span></div>
+              <div class="seg" id="set-update-interval"><button type="button" data-v="1">Every hour</button><button type="button" data-v="6">Every 6 hours</button><button type="button" data-v="12">Every 12 hours</button><button type="button" data-v="24">Every 24 hours</button></div></div>
             <label class="set-row"><div class="sr-text"><b>Include dev builds</b><span>Get early versions (pre-releases) too. They may be less stable.</span></div><span class="switch"><input type="checkbox" id="set-devchannel"><i></i></span></label>
           </div>
           <div class="set-group">

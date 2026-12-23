@@ -147,8 +147,16 @@ pub fn remove(m: Mgr, ids: Vec<u64>, delete_files: bool) {
 }
 
 #[tauri::command]
+pub fn check_files_exists(m: Mgr, ids: Vec<u64>) -> Vec<u64> {
+    m.files_exists(&ids)
+}
+
+#[tauri::command]
 pub fn open_file(m: Mgr, id: u64) -> Result<(), String> {
     let item = m.item(id).ok_or("not found")?;
+    if !item.path.exists() {
+        return Err("file not found at the saved location".into());
+    }
     m.app_handle().opener().open_path(item.path.to_string_lossy(), None::<&str>).map_err(|e| e.to_string())
 }
 
@@ -167,6 +175,11 @@ pub fn open_folder(m: Mgr, id: u64) -> Result<(), String> {
 #[tauri::command]
 pub fn set_settings(m: Mgr, settings: Settings) {
     m.set_settings(settings);
+}
+
+#[tauri::command]
+pub fn set_skipped_update_version(m: Mgr, version: String) {
+    m.set_skipped_update_version(version);
 }
 
 /// Interface size (#29). Zooming the whole page, rather than with CSS zoom,
@@ -439,31 +452,44 @@ pub fn tools_note() -> Option<String> {
     crate::media::SETUP_NOTE.lock().unwrap().clone()
 }
 
-/// Installs a release. On Windows an installed copy downloads and runs the
-/// installer, then quits so it can be replaced; a portable copy replaces its
-/// own files and restarts. Elsewhere opens the download in the browser.
+/// Installs the update the UI showed, re-checked here so the webview never
+/// picks the file. On Windows the download is verified first; an installed copy
+/// then runs the installer and quits so it can be replaced, a portable copy
+/// replaces its own files and restarts. Elsewhere opens it in the browser.
 #[tauri::command]
-pub async fn install_update(m: Mgr<'_>, url: String) -> Result<(), String> {
-    let portable = crate::browser::portable_dir().is_some();
-    let failed = |e: anyhow::Error| {
+pub async fn install_update(m: Mgr<'_>, tag: String, include_dev: bool) -> Result<(), String> {
+    // One install at a time, regardless of what the UI shows. The slot is
+    // freed when this is dropped; a successful install ends the app.
+    let Some(_slot) = crate::updater::begin_install() else {
+        return Err("an update is already being installed".into());
+    };
+    install(&m, &tag, include_dev).await.map_err(|e| {
         crate::applog::line(&format!("update install failed: {e:#}"));
         format!("{e:#}")
-    };
-    if cfg!(windows) && portable && url.ends_with("-portable.zip") {
-        let exe = crate::updater::update_portable(m.client(), &url).await.map_err(failed)?;
-        m.save();
+    })
+}
+
+async fn install(m: &Mgr<'_>, tag: &str, include_dev: bool) -> anyhow::Result<()> {
+    let update = crate::updater::check(m.client(), include_dev).await?.ok_or_else(|| anyhow::anyhow!("already up to date"))?;
+    if update.tag != tag {
+        anyhow::bail!("SwiftDL {} is now available; the banner shows the new release", update.tag);
+    }
+    if !update.can_install {
+        m.app_handle().opener().open_url(update.asset.unwrap_or(update.url), None::<&str>)?;
+        return Ok(());
+    }
+    let path = crate::updater::download(m.app_handle(), m.client(), &update).await?;
+    m.save();
+    crate::updater::emit_starting(m.app_handle(), update.size);
+    if crate::browser::portable_dir().is_some() {
+        let exe = crate::updater::update_portable(&path)?;
         // Let go of the single-instance lock, or the new copy just hands over
         // to this one and closes.
         tauri_plugin_single_instance::destroy(m.app_handle());
-        std::process::Command::new(&exe).spawn().map_err(|e| format!("updated, but could not restart: {e}"))?;
-        m.app_handle().exit(0);
-        Ok(())
-    } else if cfg!(windows) && !portable && url.ends_with(".exe") {
-        crate::updater::run_installer(m.client(), &url).await.map_err(failed)?;
-        m.save();
-        m.app_handle().exit(0);
-        Ok(())
+        std::process::Command::new(&exe).spawn().map_err(|e| anyhow::anyhow!("updated, but could not restart: {e}"))?;
     } else {
-        m.app_handle().opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
+        crate::updater::run_installer(&path)?;
     }
+    m.app_handle().exit(0);
+    Ok(())
 }

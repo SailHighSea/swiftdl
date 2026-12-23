@@ -7,6 +7,10 @@ uses [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- Merged upstream SwiftDL 0.6.6 and 0.6.7 (see below): update check interval, skipped version, progress and SHA256
+  check on update downloads, Missing file tag, sorting by name, date or size, a plain-GET fallback when a server
+  rejects the range probe, and a yt-dlp update and retry on HTTP 403. Updates still come from this repository, portable
+  copies and dev builds included, and the settings for them stay on the About tab.
 - Settings and the welcome screen have a switch for opening magnet links and .torrent files with SwiftDL (Windows and
   Linux). Turning it off removes SwiftDL's registration.
 - Settings has "Ignored file types": the browser keeps downloads of those types. Links sent to SwiftDL by hand are still
@@ -76,6 +80,24 @@ uses [Semantic Versioning](https://semver.org/).
   "Form (POST) downloads" switch in the extension popup turns this off so the
   browser handles them; the per-site switch already skips a whole site.
 - Show in folder on the download-complete window now closes the window.
+
+## [0.6.7] - 2026-12-19
+
+### Added
+- Downloaded files show a Missing file tag when the file has been moved or deleted from the save location (#39).
+- Sort the download list by name, date or file size and keep the new order after restarting (#40).
+
+### Fixed
+- Fall back to a plain GET when a server rejects the `Range: bytes=0-0` probe (e.g. HTTP 416) and keep Start download usable with unknown size (#38).
+- Automatically update `yt-dlp`, clear its cache, and retry once when a video download hits HTTP 403 Forbidden.
+
+## [0.6.6] - 2026-12-16
+
+### Added
+- Check for updates from Settings, turn automatic checks on or off, choose how often SwiftDL looks, and keep a skipped version (#34).
+
+### Changed
+- Update downloads show progress and are checked against the release's SHA256 digest before the installer runs; a mismatched download is deleted, never started (#34).
 
 ## [0.6.5] - 2026-12-05
 

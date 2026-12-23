@@ -66,6 +66,8 @@ Everything lands in one place: live speed, every connection, queue, pause and re
 
 On Windows, **Install and restart** updates a portable copy in its own folder and leaves `data` alone. On macOS and Linux, download the new portable archive and copy its files over the old ones.
 
+Settings > About checks for updates, sets how often SwiftDL looks and whether it offers dev builds. A skipped version stays quiet until the next one. Before updating itself, SwiftDL checks the download against the SHA256 digest GitHub publishes with it.
+
 **Installers** come with tagged releases: Windows `.exe` or `.msi` (per user, no admin rights needed), macOS `.dmg`, and Linux `.AppImage`, `.deb` or `.rpm`.
 
 Get them from the [Releases page](https://github.com/harshsinghsv/swiftdl/releases). Builds named like `v0.3.1-dev1` are pre-releases made from the `dev` branch.

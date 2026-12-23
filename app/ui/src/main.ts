@@ -63,6 +63,9 @@ const state: State = {
   toolUpdates: [], items: [], settings: null, view: "all", search: "", selected: null, sel: new Set(), anchor: null, pending: [],
   speedHist: new Map(), totalHist: [], typesOpen: true, integration: null,
 };
+const missingIds = new Set<number>();
+let missingFetchTimer: number | null = null;
+
 const settings = (): Settings => state.settings as Settings;
 interface View { name: string; icon: string; test: (i: Item) => boolean }
 const VIEWS: Record<string, View> = {
@@ -78,9 +81,60 @@ function visible() {
   return state.items.filter((it) => (v ? v.test(it) : it.category === state.view) &&
     (!q || it.filename.toLowerCase().includes(q) || it.url.toLowerCase().includes(q)));
 }
-// One flat list, newest first: a row keeps its place as its status changes.
-const sorted = (list: Item[]) => [...list].sort((a, b) => b.addedAt - a.addedAt);
+// One flat list: a row keeps its place as its status changes. Sorted by the
+// header's choice; by date is newest added first.
+function sorted(list: Item[]) {
+  const by = settings()?.listSortBy || "date";
+  return [...list].sort((a, b) =>
+    (by === "name" ? a.filename.localeCompare(b.filename, undefined, { sensitivity: "base" })
+      : by === "size" ? (b.size ?? -1) - (a.size ?? -1) : 0)
+    || b.addedAt - a.addedAt || a.id - b.id);
+}
 const orderIds = () => sorted(visible()).map((i) => i.id);
+
+function scheduleRefreshMissing() {
+  if (missingFetchTimer != null) window.clearTimeout(missingFetchTimer);
+  missingFetchTimer = window.setTimeout(() => { void refreshMissing(); }, 200);
+}
+
+async function refreshMissing() {
+  try {
+    const ids = visible().filter((i) => i.status === "completed").map((i) => i.id);
+    if (!ids.length) {
+      if (missingIds.size) {
+        const prev = new Set(missingIds);
+        missingIds.clear();
+        for (const id of prev) {
+          const el = rowEls.get(id);
+          const it = byId(id);
+          if (el && it) updateRow(el, it);
+        }
+      }
+      return;
+    }
+    const existing = await invoke("check_files_exists", { ids });
+    const existingSet = new Set(existing);
+    const nowMissing = ids.filter((id) => !existingSet.has(id));
+    const oldMissing = new Set(missingIds);
+    for (const id of existing) if (missingIds.has(id)) missingIds.delete(id);
+    for (const id of nowMissing) missingIds.add(id);
+    const added = nowMissing.filter((id) => !oldMissing.has(id));
+    const removed = [...oldMissing].filter((id) => !missingIds.has(id) && ids.includes(id));
+    const changed = [...new Set([...added, ...removed])];
+    if (changed.length) {
+      for (const id of changed) {
+        const el = rowEls.get(id);
+        const it = byId(id);
+        if (el && it) updateRow(el, it);
+      }
+    }
+  } catch {
+    // silent drop
+  }
+}
+
+
+
 
 // ---------- charts ----------
 function areaChart(canvas: HTMLCanvasElement, data: number[], { grid = false, fill = true } = {}) {
@@ -169,6 +223,15 @@ function renderHeader(list: Item[]) {
   $("btn-clear-done").hidden = !list.some((i) => i.status === "completed");
   $("btn-pause-all").hidden = !list.some(isActive);
   $("btn-resume-all").hidden = !list.some((i) => i.status === "paused" || i.status === "error");
+  const sortEl = document.getElementById("sort-list") as HTMLElement | null;
+  if (sortEl) {
+    const cur = settings()?.listSortBy || "date";
+    for (const b of sortEl.querySelectorAll<HTMLButtonElement>("[data-v]")) {
+      const on = b.dataset.v === cur;
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-pressed", String(on));
+    }
+  }
 }
 
 // ---------- list ----------
@@ -199,7 +262,7 @@ function updateRow(el: RowEl, it: Item) {
   el.classList.toggle("multi", state.sel.size > 1 && state.sel.has(it.id));
   set(el, 0, statusIcon(it));
   const e = ext(it.filename);
-  set(el, 1, `<span class="r-name" title="${esc(it.filename)}">${esc(it.filename.replace(/\.[^.]+$/, "") || it.filename)}</span>${e ? `<span class="r-ext">${e}</span>` : ""}${it.status === "error" ? `<span class="r-err">${esc(it.error || "Failed")}</span>` : ""}`);
+  set(el, 1, `<span class="r-name" title="${esc(it.filename)}">${esc(it.filename.replace(/\.[^.]+$/, "") || it.filename)}</span>${e ? `<span class="r-ext">${e}</span>` : ""}${it.status === "completed" && missingIds.has(it.id) ? `<span class="r-missing">Missing file</span>` : ""}${it.status === "error" ? `<span class="r-err">${esc(it.error || "Failed")}</span>` : ""}`);
   set(el, 2, meta(it));
 }
 function renderList() {
@@ -216,6 +279,7 @@ function renderList() {
   if (root.children.length !== nodes.length || nodes.some((n, i) => root.children[i] !== n)) root.replaceChildren(...nodes);
 
   $("empty").hidden = list.length > 0;
+  scheduleRefreshMissing();
   if (!list.length) {
     const q = state.search.trim();
     $("empty-title").textContent = q ? "No results" : state.items.length ? "Nothing here" : "No downloads yet";
@@ -478,8 +542,8 @@ const selectedItems = () => [...state.sel].map(byId).filter((i): i is Item => !!
 function act(name: string, it: Item | null | undefined, anchor?: HTMLElement) {
   if (!it) return;
   switch (name) {
-    case "open": return void call("open_file", { id: it.id });
-    case "folder": return void call("open_folder", { id: it.id });
+    case "open": return void call("open_file", { id: it.id }).catch(() => { void refreshMissing(); });
+    case "folder": return void call("open_folder", { id: it.id }).catch(() => { void refreshMissing(); });
     case "pause": return pause([it.id]);
     case "resume": return resume([it.id]);
     case "browser": return void call("open_in_browser", { url: it.url });
@@ -644,6 +708,14 @@ $("btn-clear-done").onclick = () => {
 $("btn-details").onclick = () => setDetails(!showDetails);
 $("btn-pause-all").onclick = () => pause(visible().filter(isActive).map((i) => i.id));
 $("btn-resume-all").onclick = () => resume(visible().filter((i: Item) => i.status === "paused" || i.status === "error").map((i) => i.id));
+document.getElementById("sort-list")?.addEventListener("click", (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLButtonElement>("[data-v]");
+  if (!b?.dataset.v) return;
+  const v = b.dataset.v as Settings["listSortBy"];
+  if (!["date","name","size"].includes(v as string)) return;
+  if (settings().listSortBy === v) return;
+  void saveSettings({ ...settings(), listSortBy: v });
+});
 $("btn-add").onclick = $("empty-add").onclick = () => openComposer();
 $("btn-palette").onclick = $("btn-search").onclick = () => openPalette();
 $("btn-settings").onclick = () => openSettings();
@@ -1044,6 +1116,18 @@ function renderWhenDone() {
   $("set-whendone").querySelectorAll<HTMLElement>("[data-v]").forEach((b) => b.classList.toggle("on", b.dataset.v === setWhenDone));
 }
 $("set-whendone").addEventListener("click", (e) => { const b = target(e).closest<HTMLElement>("[data-v]"); if (b) { setWhenDone = b.dataset.v!; renderWhenDone(); } });
+// The update check interval, staged in the form until Save.
+let setUpdateInterval = 12;
+function renderUpdateInterval() {
+  const on = $("set-autoupdate").checked;
+  $("set-update-interval").querySelectorAll<HTMLButtonElement>("[data-v]").forEach((b) => {
+    b.classList.toggle("on", Number(b.dataset.v) === setUpdateInterval);
+    b.disabled = !on;
+  });
+}
+$("set-update-interval").addEventListener("click", (e) => { const b = target(e).closest<HTMLElement>("[data-v]"); if (b) { setUpdateInterval = Number(b.dataset.v); renderUpdateInterval(); } });
+$("set-autoupdate").addEventListener("change", renderUpdateInterval);
+$("set-devchannel").addEventListener("change", () => { update = null; renderUpdate(); setUpdateStatus(`You have ${state.tag}`); });
 // "Start at 02:00" means the next 02:00: tonight, or tomorrow if it has passed.
 function nextTime(hhmm: string): number {
   const [h, m] = hhmm.split(":").map(Number);
@@ -1125,7 +1209,13 @@ function openSettings(tab = "general") {
   $("set-autoupdate").checked = s.autoUpdateCheck;
   $("set-devchannel").checked = s.includeDevBuilds;
   $("set-debuglog").checked = s.debugLog;
-  renderUpdateStatus();
+  setUpdateInterval = UPDATE_INTERVALS.includes(s.updateIntervalHours) ? s.updateIntervalHours : 12;
+  renderUpdateInterval();
+  $("update-check").disabled = checking || installBusy();
+  if (checking) setUpdateStatus("Checking…");
+  else if (s.skippedUpdateVersion) setUpdateStatus(`${s.skippedUpdateVersion} is skipped. Check for updates to look again.`);
+  else if (update) foundStatus(update);
+  else setUpdateStatus(`You have ${state.tag || "this version"}`);
   loadIntegration();
   loadTools();
   $("set-conns").value = String(s.connections);
@@ -1345,6 +1435,7 @@ async function saveSettings(s: Settings) {
   await call("set_settings", { settings: s });
   // The backend tidies some values (categories), so keep its copy.
   try { state.settings = (await invoke("get_state")).settings; } catch { state.settings = s; }
+  scheduleUpdateChecks();
   render();
 }
 $("form-settings").addEventListener("submit", async (e) => {
@@ -1411,6 +1502,9 @@ $("form-settings").addEventListener("submit", async (e) => {
     startAt: setStartAt,
     dailyStart: $("set-daily-start").value,
     dailyEnd: $("set-daily-end").value,
+    updateIntervalHours: setUpdateInterval,
+    skippedUpdateVersion: settings().skippedUpdateVersion,
+    listSortBy: settings().listSortBy || "date",
   });
   $("dlg-settings").close();
   toast("Settings saved", "ok");
@@ -1450,49 +1544,8 @@ async function maybeWelcome() {
 }
 
 // ---------- updates ----------
-// Looks at GitHub's releases; the card and button open the release page,
-// where the installers are.
-let update: UpdateInfo | null = null;
-const updateCheck = { last: 0, error: "", checking: false };
-function renderUpdateStatus() {
-  const el = $("update-status"), u = update;
-  el.className = updateCheck.error ? "err" : u ? "" : updateCheck.last ? "ok" : "";
-  el.textContent = updateCheck.checking ? "Checking…"
-    : updateCheck.error ? `Couldn't check: ${updateCheck.error}`
-    : u ? `${u.tag} is available (you have ${state.tag})`
-    : updateCheck.last ? `You're up to date (${state.tag})` : `You have ${state.tag || "this version"}`;
-  $("update-check").disabled = updateCheck.checking;
-}
-// `manual` also reports "up to date" and errors; automatic checks stay quiet.
-async function checkForUpdate(manual = false) {
-  if (updateCheck.checking) return;
-  updateCheck.checking = true; updateCheck.error = "";
-  renderUpdateStatus();
-  // The switch in an open Settings window applies to the check at once.
-  const dev = $("dlg-settings").open ? $("set-devchannel").checked : settings().includeDevBuilds;
-  try {
-    const found = await invoke("check_update", { includeDev: dev });
-    updateCheck.last = Date.now();
-    update = found;
-    renderUpdate();
-    if (manual && !found) toast("SwiftDL is up to date", "ok");
-  } catch (e) {
-    updateCheck.error = String(e);
-    if (manual) toast(esc(updateCheck.error), "err");
-  }
-  updateCheck.checking = false;
-  renderUpdateStatus();
-}
-$("update-check").onclick = () => checkForUpdate(true);
 $("repo-link").onclick = (e) => { e.preventDefault(); call("open_url", { url: `https://github.com/${state.repo || "SailHighSea/swiftdl"}` }); };
 $("open-logs").onclick = () => call("open_log_folder");
-$("set-devchannel").addEventListener("change", () => { update = null; renderUpdateStatus(); });
-// A few seconds after start, then every six hours while it's running.
-function scheduleUpdateChecks() {
-  const auto = () => { if (settings().autoUpdateCheck) { checkForUpdate(false); checkToolsUpdate(false); } };
-  setTimeout(auto, 5000);
-  setInterval(auto, 6 * 3600 * 1000);
-}
 
 // ---------- data ----------
 function ingest(items: Item[]) {
@@ -1512,35 +1565,233 @@ function ingest(items: Item[]) {
   if (state.totalHist.length > HISTORY) state.totalHist.shift();
   render();
 }
-// Updates: check a few seconds after start, then twice a day. A dismissed
-// version stays quiet; the next one shows again.
+// Updates: checked a few seconds after start, then on the interval from
+// Settings. A skipped version stays quiet; the next one shows again.
+// Older builds kept the skipped version here; it moves to Settings on boot.
 const SKIP_KEY = "swiftdl.skipUpdate";
-function renderUpdate(busy = false) {
-  const card = $("update");
-  let skipped = "";
-  try { skipped = localStorage.getItem(SKIP_KEY) || ""; } catch {}
-  card.hidden = !update || update.tag === skipped;
-  if (card.hidden || !update) return;
-  // Windows updates itself: the installer, or a portable copy's own zip.
-  const inPlace = /\.exe$|_windows-\w+-portable\.zip$/.test(update.asset || "");
-  const install = update.asset ? (inPlace ? "Install and restart" : "Download") : "Get it";
-  card.innerHTML = `<span class="ob-icon">${icon("download")}</span>
-    <span class="ob-text"><b>SwiftDL ${esc(update.tag)} is available</b>${busy ? "Downloading the update…" : "You have " + esc(state.version)}</span>
-    <span class="ob-actions">${busy ? "" : `<button class="link-btn" data-notes>What's new</button><button class="link-btn" data-install>${install}</button><button class="sq-btn" data-skip title="Skip this version">${icon("x")}</button>`}</span>`;
+let update: UpdateInfo | null = null;
+// The channel it was found on; installing looks again on the same one.
+let updateDev = false;
+const UPDATE_INTERVALS = [1, 6, 12, 24];
+const updateIntervalHours = () => {
+  const h = settings().updateIntervalHours;
+  return UPDATE_INTERVALS.includes(h) ? h : 12;
+};
+// The install's phase lives here, not in renderUpdate's arguments, so a
+// periodic re-check or a re-render can never wipe an in-progress banner.
+type Phase =
+  | { kind: "idle" }
+  | { kind: "downloading"; downloaded: number; total: number | null }
+  | { kind: "verifying" }
+  | { kind: "starting" }
+  | { kind: "error"; message: string };
+let phase: Phase = { kind: "idle" };
+let checking = false;
+const installBusy = () => phase.kind !== "idle" && phase.kind !== "error";
+const notSkipped = () => update?.tag !== (settings().skippedUpdateVersion || "");
+function setUpdateStatus(text: string, kind: "" | "ok" | "err" = "") {
+  const el = $("update-status");
+  el.textContent = text;
+  el.className = kind;
 }
+// The switch in an open Settings window applies to a check at once.
+const devChannel = () => ($("dlg-settings").open ? $("set-devchannel").checked : settings().includeDevBuilds);
+const foundStatus = (u: UpdateInfo | null) =>
+  setUpdateStatus(u ? `${u.tag} is available (you have ${state.tag})` : `You're up to date (${state.tag})`, u ? "" : "ok");
+const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+async function persistSkippedVersion(version: string) {
+  await invoke("set_skipped_update_version", { version });
+  if (state.settings) state.settings.skippedUpdateVersion = version;
+}
+function clearLegacySkipKey() {
+  try { localStorage.removeItem(SKIP_KEY); } catch {}
+}
+// One-time move of the old localStorage skip into Settings, before any
+// update check is scheduled. A failed write keeps the key for the next boot.
+async function migrateSkippedUpdate() {
+  let legacy = "";
+  try { legacy = localStorage.getItem(SKIP_KEY) || ""; } catch { return; }
+  if (!legacy) return;
+  if (settings().skippedUpdateVersion) { clearLegacySkipKey(); return; }
+  try {
+    await persistSkippedVersion(legacy);
+    clearLegacySkipKey();
+  } catch {}
+}
+let updateTimeout: ReturnType<typeof setTimeout> | null = null;
+let updateTimer: ReturnType<typeof setInterval> | null = null;
+let appliedCheck: { on: boolean; hours: number } | null = null;
+// Applies the saved automatic-check settings to the timers. Unchanged
+// settings leave the timers alone, so unrelated saves don't shift checks.
+function scheduleUpdateChecks() {
+  const on = settings().autoUpdateCheck !== false;
+  const hours = updateIntervalHours();
+  if (appliedCheck && appliedCheck.on === on && appliedCheck.hours === hours) return;
+  const wasOn = appliedCheck?.on ?? false;
+  if (updateTimeout) { clearTimeout(updateTimeout); updateTimeout = null; }
+  if (updateTimer) { clearInterval(updateTimer); updateTimer = null; }
+  appliedCheck = { on, hours };
+  if (!on) return;
+  // An interval-only change replaces the recurring timer without an extra
+  // check a few seconds later.
+  const auto = () => { void checkUpdate("auto"); checkToolsUpdate(false); };
+  if (!wasOn) updateTimeout = setTimeout(auto, 5000);
+  updateTimer = setInterval(auto, hours * 3_600_000);
+}
+function renderUpdate() {
+  const card = $("update");
+  // A busy install keeps its banner even if this version was skipped.
+  card.hidden = !update || (!installBusy() && !notSkipped());
+  if (card.hidden || !update) return;
+  if (phase.kind !== "idle" && phase.kind !== "error") {
+    const label =
+      phase.kind === "downloading" ? "Downloading the update…"
+      : phase.kind === "verifying" ? "Checking the download…"
+      : "Installing update. SwiftDL will restart.";
+    // The live region only ever carries the phase; the ticking percent goes
+    // to its own plain span, so screen readers hear the phase, not the noise.
+    card.innerHTML = `<span class="ob-icon">${icon("download")}</span>
+      <span class="ob-text"><b>SwiftDL ${esc(update.tag)} is available</b><span class="up-status" aria-live="polite">${esc(label)}</span><span class="up-percent"></span></span>
+      <span class="up-progress" role="progressbar" aria-label="Update download" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" hidden></span>`;
+    return;
+  }
+  if (phase.kind === "error") {
+    card.innerHTML = `<span class="ob-icon">${icon("download")}</span>
+      <span class="ob-text"><b>Update failed</b><span class="up-status" aria-live="polite" title="${esc(phase.message)}">${esc(phase.message)}</span></span>
+      <span class="ob-actions"><button class="link-btn" data-notes>Open release page</button><button class="link-btn" data-install>Retry</button><button class="sq-btn" data-skip title="Skip this version">${icon("x")}</button></span>
+      <span class="up-progress" hidden></span>`;
+    return;
+  }
+  const install = update.canInstall ? "Install and restart" : update.asset ? "Download" : "Get it";
+  card.innerHTML = `<span class="ob-icon">${icon("download")}</span>
+    <span class="ob-text"><b>SwiftDL ${esc(update.tag)} is available</b><span class="up-status">You have ${esc(state.tag)}</span></span>
+    <span class="ob-actions"><button class="link-btn" data-notes>What's new</button><button class="link-btn" data-install>${install}</button><button class="sq-btn" data-skip title="Skip this version">${icon("x")}</button></span>
+    <span class="up-progress" role="progressbar" aria-label="Update download" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" hidden></span>`;
+}
+function fmtMb(bytes: number) {
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+/** The bar inside the update banner; only its value and the percent change here. */
+function renderProgress(p: { downloaded: number; total: number | null }) {
+  if (phase.kind !== "downloading") return;
+  phase.downloaded = p.downloaded;
+  if (p.total != null) phase.total = p.total;
+  const card = $("update"), bar = card.querySelector(".up-progress") as HTMLElement | null;
+  const percentEl = card.querySelector(".up-percent");
+  if (!bar) return;
+  const total = phase.total;
+  bar.hidden = total == null || total === 0;
+  if (total != null && total > 0) {
+    const percent = Math.min(100, Math.max(0, (p.downloaded / total) * 100));
+    bar.style.width = `${percent}%`;
+    bar.setAttribute("aria-valuenow", String(Math.round(percent)));
+    const of = `${fmtMb(p.downloaded)} of ${fmtMb(total)}`;
+    bar.setAttribute("aria-valuetext", of);
+    if (percentEl) percentEl.textContent = ` ${Math.round(percent)}%, ${of}`;
+  } else if (percentEl) {
+    percentEl.textContent = ` ${fmtMb(p.downloaded)}`;
+  }
+}
+async function checkUpdate(source: "auto" | "manual" | "recovery" = "auto") {
+  if (checking || installBusy()) return;
+  checking = true;
+  $("update-check").disabled = true;
+  setUpdateStatus("Checking…");
+  try {
+    if (source === "manual") {
+      // Looking again means the skipped version counts no more, even if
+      // this check fails or finds nothing newer.
+      try {
+        if (settings().skippedUpdateVersion) await persistSkippedVersion("");
+        clearLegacySkipKey();
+      } catch (err) {
+        setUpdateStatus(`Couldn't check: ${errText(err)}`, "err");
+        return;
+      }
+      let fresh: UpdateInfo | null;
+      try { fresh = await invoke("check_update", { includeDev: (updateDev = devChannel()) }); } catch (err) {
+        // An install started meanwhile already owns the banner and status.
+        if (!installBusy()) setUpdateStatus(`Couldn't check: ${errText(err)}`, "err");
+        return;
+      }
+      // The install may have started while this check was in flight; its
+      // result is stale then, and must not overwrite the busy banner.
+      if (installBusy()) return;
+      if (phase.kind === "error" && fresh?.tag !== update?.tag) phase = { kind: "idle" };
+      update = fresh;
+      renderUpdate();
+      foundStatus(fresh);
+      return;
+    }
+    let fresh: UpdateInfo | null;
+    try { fresh = await invoke("check_update", { includeDev: (updateDev = devChannel()) }); } catch { return; }
+    if (installBusy()) return;
+    // Automatic checks turned off while this one was in flight: drop it.
+    if (source === "auto" && settings().autoUpdateCheck === false) return;
+    if (phase.kind === "error" && fresh?.tag !== update?.tag) phase = { kind: "idle" };
+    update = fresh;
+    renderUpdate();
+    if (source === "recovery") foundStatus(fresh);
+  } finally {
+    checking = false;
+    $("update-check").disabled = installBusy();
+    // An automatic check doesn't own the Settings status line; put the
+    // plain summary back if it left "Checking…" behind.
+    if (source === "auto" && $("update-status").textContent === "Checking…") {
+      const skipped = settings().skippedUpdateVersion || "";
+      setUpdateStatus(skipped ? `Version ${skipped} is skipped. Check for updates to look again.` : `You have ${state.tag}`);
+    }
+  }
+}
+$("update-check").addEventListener("click", () => { void checkUpdate("manual"); });
 $("update").addEventListener("click", async (e) => {
   const b = (e.target as HTMLElement).closest("button");
   if (!b || !update) return;
   if (b.hasAttribute("data-notes")) invoke("open_url", { url: update.url });
   else if (b.hasAttribute("data-skip")) {
-    try { localStorage.setItem(SKIP_KEY, update.tag); } catch {}
-    renderUpdate();
+    // A busy install keeps its banner; only an idle or failed one can skip.
+    if (installBusy()) return;
+    try {
+      await persistSkippedVersion(update.tag);
+      phase = { kind: "idle" };
+      renderUpdate();
+    } catch {
+      toast("Couldn't skip this version", "err");
+    }
   } else if (b.hasAttribute("data-install")) {
-    renderUpdate(true);
-    try { await invoke("install_update", { url: update.asset || update.url }); renderUpdate(); }
-    catch (err) { renderUpdate(); toast(`Update failed: ${err}`); }
+    // Without an in-place install the backend only opens the release page;
+    // open it here so the banner never claims to be downloading.
+    if (!update.canInstall) { invoke("open_url", { url: update.asset || update.url }); return; }
+    phase = { kind: "downloading", downloaded: 0, total: update.size || null };
+    renderUpdate();
+    try {
+      await invoke("install_update", { tag: update.tag, includeDev: updateDev });
+      phase = { kind: "idle" };
+      renderUpdate();
+    } catch (err) {
+      phase = { kind: "error", message: String(err) };
+      renderUpdate();
+      // The release may have moved since the banner was shown; the error text
+      // stays up, but Retry and the banner must reflect the new release.
+      checkUpdate("recovery");
+    }
   }
 });
+// Progress for an in-place update, streamed by the installer download. Tauri
+// does not promise the event lands before the invoke reply, so a late event
+// must never light the banner up on its own: only an install in flight listens.
+listen("update-progress", (e) => {
+  const { phase: kind, downloaded, total } = e.payload;
+  if (phase.kind !== "downloading" && phase.kind !== "verifying") return;
+  if (kind === "downloading") {
+    renderProgress({ downloaded, total });
+  } else if (kind === "verifying" || kind === "starting") {
+    if (phase.kind !== kind) {
+      phase = { kind };
+      renderUpdate();
+    }
+  }
+}).catch(() => {});
 async function boot() {
   hydrate();
   const s = await invoke("get_state");
@@ -1560,14 +1811,17 @@ async function boot() {
   nextPending();
   maybeWelcome();
   loadIntegration();
+  void refreshMissing();
   // Every 2 s until a browser connects, so adding the extension shows up at
   // once; after that a slow check is enough. Also on coming back to the window.
   let tick = 0;
   setInterval(() => { if (!state.integration?.lastSeen || ++tick % 8 === 0) loadIntegration(); }, 2000);
-  window.addEventListener("focus", () => loadIntegration());
-  await listen("downloads", (e) => ingest(e.payload));
+  window.addEventListener("focus", () => { loadIntegration(); scheduleRefreshMissing(); });
+  await migrateSkippedUpdate();
+  scheduleUpdateChecks();
+  await listen("downloads", (e) => { ingest(e.payload); });
   // A one-time setting finished (when-done fired, or the queue's start time came).
-  await listen("settings", (e) => { state.settings = e.payload; if ($("dlg-settings").open) openSettings(); });
+  await listen("settings", (e) => { state.settings = e.payload; scheduleUpdateChecks(); if ($("dlg-settings").open) openSettings(); });
   await listen("incoming", () => invoke("get_state").then((s) => { state.pending.push(...s.pending); nextPending(); }));
   setInterval(() => {
     if (!state.items.some((i) => i.status === "downloading")) {

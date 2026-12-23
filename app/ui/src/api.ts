@@ -101,6 +101,13 @@ export interface Settings {
   apiSecret: string;
   /** Let other devices on the network reach the API and the web remote. */
   apiLan: boolean;
+  /** Look for a newer release on a schedule. */
+  /** Hours between automatic update checks (1, 6, 12 or 24). */
+  updateIntervalHours: number;
+  /** The release the user skipped; empty = none. */
+  skippedUpdateVersion: string;
+  /** How the list is ordered: "date", "name" or "size". */
+  listSortBy: "date" | "name" | "size";
 }
 
 export interface Incoming {
@@ -119,7 +126,7 @@ export interface Incoming {
 }
 
 export interface AppState { items: Item[]; settings: Settings; pending: Incoming[]; version: string }
-export interface UpdateInfo { tag: string; url: string; prerelease: boolean; asset: string | null }
+export interface UpdateInfo { tag: string; url: string; prerelease: boolean; asset: string | null; size: number; canInstall: boolean }
 export interface ToolsStatus { dir: string; ytdlp: boolean; deno: boolean; ffmpeg: boolean; ffmpegDownloadable: boolean; portable: boolean }
 export interface ToolUpdate { name: string; current: string; latest: string }
 /** Phone pairing: "ready" with a link and QR code, or why not. */
@@ -203,12 +210,15 @@ export interface Commands {
   tools_note: [void, string | null];
   open_log_folder: [void, void];
   app_info: [void, { tag: string; repo: string; logFile: string }];
-  install_update: [{ url: string }, void];
+  set_skipped_update_version: [{ version: string }, void];
+  install_update: [{ tag: string; includeDev: boolean }, void];
+  check_files_exists: [{ ids: number[] }, number[]];
 }
 export interface Events {
   downloads: Item[];
   settings: Settings;
   incoming: unknown;
+  "update-progress": { phase: "downloading" | "verifying" | "starting"; downloaded: number; total: number | null };
 }
 
 // ---------- the Tauri globals (withGlobalTauri) ----------

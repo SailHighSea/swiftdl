@@ -2,10 +2,17 @@
 //! asks, updates this copy: an installed one through the installer, a portable
 //! one by replacing its files where they are.
 
+//!
+//! A download streams to a uniquely named temp file while its SHA256 is taken,
+//! and is only used after it matches the digest GitHub publishes with the
+//! asset. That catches a truncated or corrupted download, not a compromised
+//! release: both come from the same place.
+
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
-#[cfg(any(windows, test))]
+use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use swiftdl_engine::Client;
 
 pub const REPO: &str = "SailHighSea/swiftdl";
@@ -41,6 +48,11 @@ struct Release {
 struct Asset {
     name: String,
     browser_download_url: String,
+    /// Like `sha256:...`; absent on old releases.
+    #[serde(default)]
+    digest: Option<String>,
+    #[serde(default)]
+    size: u64,
 }
 
 /// This platform's download among a release's files: the portable archive for a
@@ -87,6 +99,33 @@ pub struct UpdateInfo {
     pub prerelease: bool,
     /// This copy's download, when the release has one.
     pub asset: Option<String>,
+    /// Its size in bytes, for the progress bar.
+    pub size: u64,
+    /// True only when this copy can update itself and there is a digest to
+    /// verify the download against.
+    pub can_install: bool,
+    /// The expected SHA256. Never sent to the UI.
+    #[serde(skip)]
+    digest: Option<String>,
+}
+
+/// The lowercase hex of a `sha256:<hex>` digest; anything else is refused.
+fn parse_digest(raw: &str) -> Option<String> {
+    let (algo, hex) = raw.split_once(':')?;
+    let ok = algo.eq_ignore_ascii_case("sha256") && hex.len() == 64 && hex.bytes().all(|b| b.is_ascii_hexdigit());
+    ok.then(|| hex.to_ascii_lowercase())
+}
+
+/// What the app acts on for a release. A missing or malformed digest keeps the
+/// release visible but refuses the in-place install.
+fn to_update(r: Release, portable: bool) -> UpdateInfo {
+    let asset = pick_asset(&r.assets, portable);
+    let picked = r.assets.iter().find(|a| Some(&a.browser_download_url) == asset.as_ref());
+    let digest = picked.and_then(|a| a.digest.as_deref()).and_then(parse_digest);
+    // Windows updates itself: the installer, or a portable copy's own zip.
+    let kind = if portable { "-portable.zip" } else { ".exe" };
+    let can_install = cfg!(windows) && digest.is_some() && picked.is_some_and(|a| a.name.ends_with(kind));
+    UpdateInfo { size: picked.map_or(0, |a| a.size), can_install, digest, asset, tag: r.tag_name, url: r.html_url, prerelease: r.prerelease }
 }
 
 /// The newest release for this channel if it's newer than the running build.
@@ -112,46 +151,161 @@ pub async fn check(client: &Client, include_dev: bool) -> Result<Option<UpdateIn
         .filter(|r| !r.draft && (include_dev || !r.prerelease))
         .filter_map(|r| key(&r.tag_name).map(|k| (k, r)))
         .max_by_key(|(k, _)| *k);
-    Ok(best.filter(|(k, _)| Some(*k) > current).map(|(_, r)| UpdateInfo { asset: pick_asset(&r.assets, portable), tag: r.tag_name, url: r.html_url, prerelease: r.prerelease }))
+    Ok(best.filter(|(k, _)| Some(*k) > current).map(|(_, r)| to_update(r, portable)))
 }
 
-#[cfg(windows)]
-async fn download(client: &Client, url: &str) -> Result<Vec<u8>> {
-    if !url.starts_with(&format!("https://github.com/{REPO}/releases/download/")) {
+/// One install at a time: the UI hiding its buttons is not a guard.
+static INSTALLING: AtomicBool = AtomicBool::new(false);
+
+pub struct InstallSlot;
+
+impl Drop for InstallSlot {
+    fn drop(&mut self) {
+        INSTALLING.store(false, Ordering::SeqCst);
+    }
+}
+
+/// Claims the single install slot; `None` when one is already under way.
+pub fn begin_install() -> Option<InstallSlot> {
+    INSTALLING.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).ok().map(|_| InstallSlot)
+}
+
+/// Only this project's own release downloads may ever be installed.
+fn is_official_download(url: &str) -> bool {
+    url::Url::parse(url).is_ok_and(|u| {
+        u.scheme() == "https" && u.host_str() == Some("github.com") && u.path().starts_with(&format!("/{REPO}/releases/download/"))
+    })
+}
+
+/// The download's plain file name, refused unless it is a bare `.exe` or
+/// `.zip` name, so joining it onto the temp dir stays put.
+fn safe_name(name: &str) -> Option<&str> {
+    let bare = !name.is_empty() && name == name.trim() && !name.contains(['/', '\\', ':']);
+    (bare && (name.ends_with(".exe") || name.ends_with(".zip"))).then_some(name)
+}
+
+/// Progress for the `update-progress` event, sent to the main window.
+#[derive(Serialize, Clone)]
+struct Progress<'a> {
+    phase: &'a str,
+    downloaded: u64,
+    total: Option<u64>,
+}
+
+fn emit_progress(app: &tauri::AppHandle, phase: &str, downloaded: u64, total: Option<u64>) {
+    use tauri::Emitter;
+    let _ = app.emit_to("main", "update-progress", Progress { phase, downloaded, total });
+}
+
+/// The banner's "installing" line, sent once the download is verified.
+pub fn emit_starting(app: &tauri::AppHandle, size: u64) {
+    emit_progress(app, "starting", size, (size > 0).then_some(size));
+}
+
+/// Deletes its file when dropped, so an error or an interrupted download
+/// leaves nothing behind.
+struct TempGuard(PathBuf);
+
+impl Drop for TempGuard {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+fn temp_path() -> PathBuf {
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+    std::env::temp_dir().join(format!("SwiftDL-update-{}-{nanos}.part", std::process::id()))
+}
+
+/// Checks a finished download against the release's size and digest and moves
+/// it to its real name. Anything off deletes the file.
+fn finish_download(temp: &Path, name: &str, downloaded: u64, size: u64, actual: &str, expected: &str) -> Result<PathBuf> {
+    let to = safe_name(name).map(|n| std::env::temp_dir().join(n)).context("the release's download has an unusable file name")?;
+    if size > 0 && downloaded != size {
+        let _ = std::fs::remove_file(temp);
+        bail!("the download is {downloaded} bytes but the release says {size}; it was deleted");
+    }
+    if actual != expected {
+        let _ = std::fs::remove_file(temp);
+        bail!("the downloaded update did not match its published checksum; it was deleted. Try again, or open the release page.");
+    }
+    let _ = std::fs::remove_file(&to);
+    std::fs::rename(temp, &to).with_context(|| format!("could not move the update to {}", to.display()))?;
+    Ok(to)
+}
+
+/// Streams this copy's download to a temp file while hashing it, reporting
+/// progress, and returns the verified file.
+pub async fn download(app: &tauri::AppHandle, client: &Client, update: &UpdateInfo) -> Result<PathBuf> {
+    use futures_util::StreamExt;
+    use tokio::io::AsyncWriteExt;
+
+    let url = update.asset.as_deref().context("the release has no download for this PC")?;
+    if !is_official_download(url) {
         bail!("refusing to install from {url}");
     }
-    Ok(client.get(url).header("User-Agent", "SwiftDL").send().await?.error_for_status()?.bytes().await?.to_vec())
+    let expected = update.digest.as_deref().context("the release has no SHA256 digest, so it cannot be verified; open the release page instead")?;
+    let res = client.get(url).header("User-Agent", "SwiftDL").send().await?.error_for_status()?;
+    let total = if update.size > 0 { Some(update.size) } else { res.content_length() };
+    let temp = temp_path();
+    // Declared before the file, so the handle closes before the removal.
+    let _guard = TempGuard(temp.clone());
+    let mut file = tokio::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temp)
+        .await
+        .with_context(|| format!("could not create {}", temp.display()))?;
+    let mut hasher = Sha256::new();
+    let mut stream = res.bytes_stream();
+    let mut downloaded: u64 = 0;
+    let mut last_emit = std::time::Instant::now();
+    while let Some(chunk) = stream.next().await {
+        let chunk = chunk.context("the download was interrupted")?;
+        hasher.update(&chunk);
+        downloaded += chunk.len() as u64;
+        file.write_all(&chunk).await.with_context(|| format!("could not save {}", temp.display()))?;
+        if last_emit.elapsed().as_millis() >= 200 {
+            last_emit = std::time::Instant::now();
+            emit_progress(app, "downloading", downloaded, total);
+        }
+    }
+    file.flush().await.with_context(|| format!("could not save {}", temp.display()))?;
+    // Windows can't start a program that is still open for writing.
+    drop(file.into_std().await);
+    emit_progress(app, "verifying", downloaded, total);
+    let actual = format!("{:x}", hasher.finalize());
+    let name = url.rsplit('/').next().unwrap_or_default();
+    finish_download(&temp, name, downloaded, update.size, &actual, expected)
 }
 
-/// Downloads the Windows installer and starts it. The caller then quits the
-/// app so the installer can replace it; `/P` shows only a progress bar, `/UPDATE` keeps
-/// the user's shortcuts, and `/R` starts SwiftDL again afterwards.
+/// Starts the verified installer. The caller then quits the app so it can be
+/// replaced; `/P` shows only a progress bar, `/UPDATE` keeps the user's
+/// shortcuts, and `/R` starts SwiftDL again afterwards.
 #[cfg(windows)]
-pub async fn run_installer(client: &Client, url: &str) -> Result<()> {
-    let bytes = download(client, url).await?;
-    let path = std::env::temp_dir().join(url.rsplit('/').next().unwrap_or("SwiftDL-setup.exe"));
-    std::fs::write(&path, &bytes).with_context(|| format!("could not save {}", path.display()))?;
-    std::process::Command::new(&path).args(["/P", "/R", "/UPDATE"]).spawn().context("could not start the installer")?;
+pub fn run_installer(path: &Path) -> Result<()> {
+    std::process::Command::new(path).args(["/P", "/R", "/UPDATE"]).spawn().context("could not start the installer")?;
     Ok(())
 }
 
-/// Downloads the portable zip and replaces this copy's files with it. Returns
-/// the program to start; the caller then quits.
+/// Replaces this portable copy's files with the verified zip's. Returns the
+/// program to start; the caller then quits.
 #[cfg(windows)]
-pub async fn update_portable(client: &Client, url: &str) -> Result<PathBuf> {
+pub fn update_portable(zip: &Path) -> Result<PathBuf> {
     let exe = std::env::current_exe().context("could not find this program")?;
-    let bytes = download(client, url).await?;
-    apply_portable(&bytes, &exe)?;
-    Ok(exe)
+    let bytes = std::fs::read(zip).with_context(|| format!("could not read {}", zip.display()))?;
+    let done = apply_portable(&bytes, &exe);
+    let _ = std::fs::remove_file(zip);
+    done.map(|()| exe)
 }
 
 #[cfg(not(windows))]
-pub async fn run_installer(_client: &Client, _url: &str) -> Result<()> {
+pub fn run_installer(_path: &Path) -> Result<()> {
     bail!("installing in place is only supported on Windows")
 }
 
 #[cfg(not(windows))]
-pub async fn update_portable(_client: &Client, _url: &str) -> Result<std::path::PathBuf> {
+pub fn update_portable(_zip: &Path) -> Result<PathBuf> {
     bail!("installing in place is only supported on Windows")
 }
 
@@ -262,7 +416,8 @@ pub fn remove_old_programs(exe: &Path) {
 
 #[cfg(test)]
 mod tests {
-    use super::{apply_portable, key, pick_portable, pick_windows, portable_entry, remove_old_programs, Asset};
+    use super::{apply_portable, finish_download, is_official_download, key, parse_digest, pick_portable, pick_windows, portable_entry, remove_old_programs, safe_name, temp_path, to_update, Asset, Release, Sha256, REPO};
+    use sha2::Digest;
     use std::io::Write;
 
     fn zip_of(entries: &[(&str, &str)]) -> Vec<u8> {
@@ -338,7 +493,7 @@ mod tests {
     fn a_portable_copy_never_gets_an_installer() {
         let list: Vec<Asset> = ["SwiftDL_1_x64-setup.exe", "SwiftDL_v1_windows-arm64-portable.zip", "SwiftDL_v1_windows-x64-portable.zip"]
             .iter()
-            .map(|n| Asset { name: n.to_string(), browser_download_url: n.to_string() })
+            .map(|n| Asset { name: n.to_string(), browser_download_url: n.to_string(), digest: None, size: 0 })
             .collect();
         assert_eq!(pick_portable(&list, "windows", "x64").as_deref(), Some("SwiftDL_v1_windows-x64-portable.zip"));
         assert_eq!(pick_portable(&list, "windows", "arm64").as_deref(), Some("SwiftDL_v1_windows-arm64-portable.zip"));
@@ -347,7 +502,7 @@ mod tests {
 
     #[test]
     fn each_pc_gets_its_own_windows_installer() {
-        let names = |list: &[&str]| list.iter().map(|n| Asset { name: n.to_string(), browser_download_url: format!("https://x/{n}") }).collect::<Vec<_>>();
+        let names = |list: &[&str]| list.iter().map(|n| Asset { name: n.to_string(), browser_download_url: format!("https://x/{n}"), digest: None, size: 0 }).collect::<Vec<_>>();
         let both = names(&["SwiftDL_1_arm64-setup.exe", "SwiftDL_1_x64-setup.exe"]);
         assert_eq!(pick_windows(&both, false).as_deref(), Some("https://x/SwiftDL_1_x64-setup.exe"));
         assert_eq!(pick_windows(&both, true).as_deref(), Some("https://x/SwiftDL_1_arm64-setup.exe"));
@@ -364,5 +519,65 @@ mod tests {
         assert!(key("v0.3.1") < key("v0.3.2-dev1"));
         assert!(key("v0.3.9") < key("v0.10.0"));
         assert_eq!(key("nonsense"), None);
+    }
+
+    #[test]
+    fn only_a_digest_allows_updating_in_place() {
+        let release = |name: &str, digest: Option<String>| Release {
+            tag_name: "v99.0.0".into(),
+            html_url: "https://x/".into(),
+            draft: false,
+            prerelease: false,
+            assets: vec![Asset { name: name.into(), browser_download_url: format!("https://x/{name}"), digest, size: 7 }],
+        };
+        let good = format!("sha256:{}", "AB".repeat(32));
+        let cpu = if cfg!(target_arch = "aarch64") { "arm64" } else { "x64" };
+        let setup = format!("SwiftDL_99_{cpu}-setup.exe");
+        let up = to_update(release(&setup, Some(good.clone())), false);
+        assert_eq!(up.can_install, cfg!(windows));
+        assert_eq!(up.digest.as_deref(), Some("ab".repeat(32).as_str()));
+        for bad in [None, Some("sha512:00".to_string()), Some("ab".repeat(32))] {
+            assert!(!to_update(release(&setup, bad), false).can_install);
+        }
+        let zip = format!("SwiftDL_v99_windows-{cpu}-portable.zip");
+        assert_eq!(to_update(release(&zip, Some(good)), true).can_install, cfg!(windows));
+        assert_eq!(parse_digest(""), None);
+    }
+
+    #[test]
+    fn only_the_projects_own_releases_may_install() {
+        assert!(is_official_download(&format!("https://github.com/{REPO}/releases/download/v1/a.exe")));
+        assert!(!is_official_download(&format!("http://github.com/{REPO}/releases/download/v1/a.exe")));
+        assert!(!is_official_download("https://github.com/other/swiftdl/releases/download/v1/a.exe"));
+        assert!(!is_official_download(&format!("https://evil.com/{REPO}/releases/download/v1/a.exe")));
+        assert!(!is_official_download("not a url"));
+    }
+
+    #[test]
+    fn download_names_must_be_bare() {
+        assert_eq!(safe_name("a-setup.exe"), Some("a-setup.exe"));
+        assert_eq!(safe_name("a-portable.zip"), Some("a-portable.zip"));
+        for bad in ["", "..", "../a.exe", "d/a.exe", "d\\a.exe", "C:a.exe", "a.msi"] {
+            assert_eq!(safe_name(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn only_a_matching_download_is_kept() {
+        let hash = |b: &[u8]| format!("{:x}", Sha256::digest(b));
+        let real = hash(b"SwiftDL");
+        let name = format!("SwiftDL-test-{}.exe", std::process::id());
+        for (size, actual) in [(8, real.clone()), (7, hash(b"swiftdl"))] {
+            let temp = temp_path();
+            std::fs::write(&temp, b"SwiftDL").unwrap();
+            assert!(finish_download(&temp, &name, 7, size, &actual, &real).is_err());
+            assert!(!temp.exists());
+        }
+        let temp = temp_path();
+        std::fs::write(&temp, b"SwiftDL").unwrap();
+        let to = finish_download(&temp, &name, 7, 7, &real, &real).unwrap();
+        assert_eq!(std::fs::read(&to).unwrap(), b"SwiftDL");
+        assert!(!temp.exists());
+        let _ = std::fs::remove_file(&to);
     }
 }
