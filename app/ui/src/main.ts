@@ -5,7 +5,7 @@ import "./styles.css";
 import "./themes.css";
 import { invoke, listen, currentWindow, $ } from "./api";
 import type { Item, Settings, IntegrationStatus, BrowserStatus, Incoming, ProbeInfo, Header, Status, Commands, UpdateInfo, PhoneLink } from "./api";
-import { icon, CATS, catOf, catDir, parts, bytes, speed, dur, when, esc, host, segBar, defaultCategories, isAbsolute } from "./util";
+import { icon, CATS, catOf, catDir, parts, bytes, speed, dur, when, esc, host, segBar, defaultCategories, isAbsolute, isMissing, rowAction, typeGlyph, textBar, textSpark, termState } from "./util";
 import type { Category } from "./util";
 
 const appWindow = currentWindow();
@@ -45,7 +45,6 @@ const eta = (it: Item) => (it.speed > 0 && it.size ? (it.size - it.downloaded) /
 // Place in the waiting line (1 = next).
 const queuePos = (it: Item) => state.items.filter((i) => i.status === "queued").findIndex((i) => i.id === it.id) + 1;
 const isActive = (it: Item) => it.status === "downloading" || it.status === "queued";
-const ext = (name: string) => (/\.([a-z0-9]{1,5})$/i.exec(name || "") || [])[1]?.toUpperCase() || "";
 const STATUS: Record<Status, string> = { downloading: "Downloading", queued: "Queued", paused: "Paused", completed: "Completed", error: "Failed" };
 
 // ---------- state ----------
@@ -57,11 +56,12 @@ interface State {
   toolUpdates: { name: string; current: string; latest: string }[];
   items: Item[]; settings: Settings | null; view: string; search: string; selected: number | null; sel: Set<number>; anchor: number | null; pending: Incoming[];
   speedHist: Map<number, number[]>; totalHist: number[]; typesOpen: boolean; integration: IntegrationStatus | null;
+  missingOnly: boolean;
 }
 const state: State = {
   version: "", tag: "", repo: "",
   toolUpdates: [], items: [], settings: null, view: "all", search: "", selected: null, sel: new Set(), anchor: null, pending: [],
-  speedHist: new Map(), totalHist: [], typesOpen: true, integration: null,
+  speedHist: new Map(), totalHist: [], typesOpen: true, integration: null, missingOnly: false,
 };
 const missingIds = new Set<number>();
 let missingFetchTimer: number | null = null;
@@ -74,13 +74,19 @@ const VIEWS: Record<string, View> = {
   completed: { name: "Completed", icon: "doneCircle", test: (i) => i.status === "completed" },
   failed: { name: "Failed", icon: "alert", test: (i) => i.status === "error" },
 };
+// Downloads just added must be in the view being looked at.
+function showNewDownloads() {
+  if (state.view !== "all" && state.view !== "active") state.view = "all";
+}
 const byId = (id: number | null) => state.items.find((i) => i.id === id);
-function visible() {
+// What the current view and search show, before the Missing filter.
+function inView() {
   const v = VIEWS[state.view];
   const q = state.search.trim().toLowerCase();
   return state.items.filter((it) => (v ? v.test(it) : it.category === state.view) &&
     (!q || it.filename.toLowerCase().includes(q) || it.url.toLowerCase().includes(q)));
 }
+const visible = () => (state.missingOnly ? inView().filter((i) => isMissing(i, missingIds)) : inView());
 // One flat list: a row keeps its place as its status changes. Sorted by the
 // header's choice; by date is newest added first.
 function sorted(list: Item[]) {
@@ -99,42 +105,19 @@ function scheduleRefreshMissing() {
 
 async function refreshMissing() {
   try {
-    const ids = visible().filter((i) => i.status === "completed").map((i) => i.id);
-    if (!ids.length) {
-      if (missingIds.size) {
-        const prev = new Set(missingIds);
-        missingIds.clear();
-        for (const id of prev) {
-          const el = rowEls.get(id);
-          const it = byId(id);
-          if (el && it) updateRow(el, it);
-        }
-      }
-      return;
-    }
-    const existing = await invoke("check_files_exists", { ids });
-    const existingSet = new Set(existing);
-    const nowMissing = ids.filter((id) => !existingSet.has(id));
-    const oldMissing = new Set(missingIds);
-    for (const id of existing) if (missingIds.has(id)) missingIds.delete(id);
-    for (const id of nowMissing) missingIds.add(id);
-    const added = nowMissing.filter((id) => !oldMissing.has(id));
-    const removed = [...oldMissing].filter((id) => !missingIds.has(id) && ids.includes(id));
-    const changed = [...new Set([...added, ...removed])];
-    if (changed.length) {
-      for (const id of changed) {
-        const el = rowEls.get(id);
-        const it = byId(id);
-        if (el && it) updateRow(el, it);
-      }
-    }
+    // Every finished download, not just the ones on screen: the Missing filter
+    // needs to know about them all.
+    const ids = state.items.filter((i) => i.status === "completed").map((i) => i.id);
+    const existing = new Set(ids.length ? await invoke("check_files_exists", { ids }) : []);
+    const gone = ids.filter((id) => !existing.has(id));
+    if (gone.length === missingIds.size && gone.every((id) => missingIds.has(id))) return;
+    missingIds.clear();
+    for (const id of gone) missingIds.add(id);
+    render();
   } catch {
     // silent drop
   }
 }
-
-
-
 
 // ---------- charts ----------
 function areaChart(canvas: HTMLCanvasElement, data: number[], { grid = false, fill = true } = {}) {
@@ -190,7 +173,7 @@ function renderNav() {
   const count = (fn: (i: Item) => boolean) => state.items.filter(fn).length;
   const live = state.items.some((i) => i.status === "downloading");
   const item = (view: string, label: string, ic: string, n: number, extra = "") =>
-    `<button class="nav-item ${state.view === view ? "on" : ""}" data-view="${view}"><span class="ni-icon">${ic}</span><span class="ni-label">${label}</span>${extra}<span class="ni-count">${n || ""}</span></button>`;
+    `<button class="nav-item ${state.view === view ? "on" : ""}" data-view="${view}"><span class="ni-icon" data-glyph="${esc(typeGlyph(view))}">${ic}</span><span class="ni-label">${label}</span>${extra}<span class="ni-count">${n || ""}</span></button>`;
   let html = item("all", "All downloads", icon("inbox"), state.items.length) +
     item("active", "In progress", icon("arrowDown"), count(VIEWS.active.test), live ? '<span class="ni-live"></span>' : "") +
     item("completed", "Completed", icon("doneCircle"), count(VIEWS.completed.test));
@@ -212,6 +195,7 @@ function renderNav() {
   $("limit-btn").textContent = lim ? `≤ ${bytes(lim * 1024)}/s` : "No limit";
   $("limit-btn").classList.toggle("on", !!lim);
   areaChart($("net-graph"), state.totalHist);
+  $("net-spark").textContent = textSpark(state.totalHist);
 }
 
 // ---------- header ----------
@@ -223,6 +207,14 @@ function renderHeader(list: Item[]) {
   $("btn-clear-done").hidden = !list.some((i) => i.status === "completed");
   $("btn-pause-all").hidden = !list.some(isActive);
   $("btn-resume-all").hidden = !list.some((i) => i.status === "paused" || i.status === "error");
+  const gone = inView().filter((i) => isMissing(i, missingIds)).length;
+  const mb = $("btn-missing");
+  mb.hidden = !gone && !state.missingOnly;
+  mb.classList.toggle("on", state.missingOnly);
+  mb.setAttribute("aria-pressed", String(state.missingOnly));
+  mb.title = state.missingOnly ? "Show all downloads" : "Show only downloads whose file is missing";
+  $("missing-count").textContent = String(gone);
+  $("btn-clear-done").title = state.missingOnly ? "Remove missing files from the list" : "Clear completed downloads";
   const sortEl = document.getElementById("sort-list") as HTMLElement | null;
   if (sortEl) {
     const cur = settings()?.listSortBy || "date";
@@ -240,30 +232,30 @@ const rowEls = new Map<number, RowEl>();
 function makeRow(id: number): RowEl {
   const el = document.createElement("div") as RowEl;
   el.className = "row"; el.dataset.id = String(id);
-  el.innerHTML = `<span class="r-status"></span><div class="r-main"></div><div class="r-meta"></div>`;
+  el.innerHTML = `<div class="r-main"></div><span class="r-size"></span><span class="r-prog"></span><span class="r-speed"></span><span class="r-eta"></span><span class="r-act"></span>`;
   el._c = [...el.children] as HTMLElement[]; el._k = [];
   return el;
 }
 function set(el: RowEl, i: number, html: string) { if (el._k[i] !== html) { el._k[i] = html; el._c[i].innerHTML = html; } }
-function meta(it: Item) {
-  const p = Math.floor(pct(it));
-  const mini = (cls: string) => `<span class="mini ${cls}"><i style="width:${pct(it)}%"></i></span><span class="pct">${it.size ? p + "%" : ""}</span>`;
-  switch (it.status) {
-    case "downloading":
-      return `${mini("")}<span class="m-size">${bytes(it.downloaded)} / ${bytes(it.size)}</span><span class="m-speed">${it.speed > 0 ? speed(it.speed) : "Connecting…"}</span><span class="m-eta">${dur(eta(it))}</span>`;
-    case "queued": return `${mini("queued")}<span class="m-size">${it.size ? bytes(it.size) : "—"}</span><span class="m-speed" style="color:var(--muted);font-weight:500">Queued · #${queuePos(it)}</span><span class="m-eta"></span>`;
-    case "paused": return `${mini("paused")}<span class="m-size">${bytes(it.downloaded)} / ${bytes(it.size)}</span><span class="m-speed" style="color:var(--amber);font-weight:500">Paused</span><span class="m-eta"></span>`;
-    case "error": return `<span class="m-size">${bytes(it.size)}</span><span class="m-when">${when(it.addedAt)}</span>`;
-    default: return `<span class="cat"><i style="background:${cat(it).color}"></i>${esc(it.category)}</span><span class="m-size">${bytes(it.size)}</span><span class="m-when">${when(it.completedAt)}</span>`;
-  }
+function progress(it: Item) {
+  const known = it.size ? `${Math.floor(pct(it))}%` : bytes(it.downloaded);
+  const pos = it.status === "queued" ? queuePos(it) : 0;
+  const label = it.status === "downloading" ? known : pos ? `Queued #${pos}` : it.status === "completed" ? "Done" : STATUS[it.status];
+  const cls = it.status === "completed" ? "done" : it.status === "downloading" ? "" : it.status;
+  return `<span class="mini ${cls}"><i style="width:${pct(it)}%"></i></span>${statusIcon(it)}<span class="r-state">${label}</span><span class="t-prog ${it.status}"><b class="t-bar" aria-hidden="true">${textBar(pct(it))}</b><span>${termState(it.status, known, pos)}</span></span>`;
 }
 function updateRow(el: RowEl, it: Item) {
   el.classList.toggle("sel", state.sel.has(it.id));
   el.classList.toggle("multi", state.sel.size > 1 && state.sel.has(it.id));
-  set(el, 0, statusIcon(it));
-  const e = ext(it.filename);
-  set(el, 1, `<span class="r-name" title="${esc(it.filename)}">${esc(it.filename.replace(/\.[^.]+$/, "") || it.filename)}</span>${e ? `<span class="r-ext">${e}</span>` : ""}${it.status === "completed" && missingIds.has(it.id) ? `<span class="r-missing">Missing file</span>` : ""}${it.status === "error" ? `<span class="r-err">${esc(it.error || "Failed")}</span>` : ""}`);
-  set(el, 2, meta(it));
+  const running = it.status === "downloading";
+  set(el, 0, `<span class="r-type" data-glyph="${esc(typeGlyph(it.category))}" style="--c:${cat(it).color}" title="${esc(it.category)}">${icon(cat(it).icon)}</span><span class="r-name" title="${esc(it.filename)}">${esc(it.filename)}</span>${isMissing(it, missingIds) ? `<span class="r-missing">Missing file</span>` : ""}${it.status === "error" ? `<span class="r-err" title="${esc(it.error || "Failed")}">${esc(it.error || "Failed")}</span>` : ""}`);
+  set(el, 1, bytes(it.size));
+  el._c[1].title = it.size && it.status !== "completed" ? `${bytes(it.downloaded)} of ${bytes(it.size)}` : "";
+  set(el, 2, progress(it));
+  set(el, 3, running ? (it.speed > 0 ? speed(it.speed) : "Connecting…") : "");
+  set(el, 4, running ? dur(eta(it)) : it.status === "completed" ? when(it.completedAt) : it.status === "error" ? when(it.addedAt) : "");
+  const [act, ic, label] = rowAction(it.status);
+  set(el, 5, `<button type="button" class="sq-btn" tabindex="-1" data-row="${act}" title="${label}" aria-label="${label}">${icon(ic)}</button>`);
 }
 function renderList() {
   const list = visible();
@@ -279,10 +271,11 @@ function renderList() {
   if (root.children.length !== nodes.length || nodes.some((n, i) => root.children[i] !== n)) root.replaceChildren(...nodes);
 
   $("empty").hidden = list.length > 0;
+  $("thead").hidden = !list.length;
   scheduleRefreshMissing();
   if (!list.length) {
     const q = state.search.trim();
-    $("empty-title").textContent = q ? "No results" : state.items.length ? "Nothing here" : "No downloads yet";
+    $("empty-title").textContent = q ? "No results" : state.missingOnly ? "No missing files here" : state.items.length ? "Nothing here" : "No downloads yet";
     $("empty-text").textContent = q ? `No downloads match “${q}”.` : state.items.length ? "Downloads in this view will show up here." : "Paste a link, drop one onto this window, or start a download in your browser.";
     $("empty-actions").hidden = !!q || state.items.length > 0;
   }
@@ -481,6 +474,8 @@ function render() {
   for (const id of state.sel) if (!byId(id)) state.sel.delete(id);
   if (state.anchor != null && !byId(state.anchor)) state.anchor = null;
   state.selected = state.sel.size === 1 ? [...state.sel][0] : null;
+  // Nothing missing any more (removed, or the files are back): drop the filter.
+  if (state.missingOnly && !state.items.some((i) => isMissing(i, missingIds))) state.missingOnly = false;
   const list = renderList();
   renderNav();
   renderHeader(list);
@@ -554,6 +549,8 @@ function act(name: string, it: Item | null | undefined, anchor?: HTMLElement) {
   }
 }
 function select(id: number | null, scroll = true) {
+  // Jumping to a download the filter hides (from the palette) shows everything again.
+  if (id != null && !isMissing(byId(id) ?? { id, status: "" }, missingIds)) state.missingOnly = false;
   state.sel = id == null ? new Set() : new Set([id]);
   state.anchor = id;
   state.selected = id;
@@ -662,6 +659,9 @@ document.addEventListener("contextmenu", (e) => { if (!target(e).closest<HTMLEle
 $("rows").addEventListener("mousedown", (e) => {
   const r = target(e).closest<HTMLElement>(".row"), it = r ? byId(Number(r.dataset.id)) : undefined;
   if (!r || !it) return;
+  // The row's own button acts on that row only: no selecting, and no focus
+  // left behind for Space to press again.
+  if (e.button === 0 && target(e).closest(".r-act")) { e.preventDefault(); return; }
   if (e.button === 2 && state.sel.has(it.id)) return; // right-click keeps the selection
   if (e.button !== 0 && e.button !== 2) return;
   if (e.detail === 2 && e.button === 0) { if (it.status === "completed") act("open", it); else toggle(it); return; }
@@ -672,6 +672,8 @@ $("rows").addEventListener("mousedown", (e) => {
 // A plain click inside a multi-selection narrows it to that row.
 $("rows").addEventListener("click", (e) => {
   const r = target(e).closest<HTMLElement>(".row");
+  const button = target(e).closest<HTMLElement>("[data-row]");
+  if (r && button) return void act(button.dataset.row!, byId(Number(r.dataset.id)));
   if (r && !e.shiftKey && !e.ctrlKey && !e.metaKey && state.sel.size > 1) select(Number(r.dataset.id), false);
 });
 $("rows").addEventListener("contextmenu", (e) => {
@@ -703,7 +705,12 @@ $("nav").addEventListener("click", (e) => {
 });
 $("btn-clear-done").onclick = () => {
   const done = visible().filter((i) => i.status === "completed");
-  askDelete(done, `Clear ${done.length === 1 ? "this completed download" : `${done.length} completed downloads`}?`);
+  const kind = state.missingOnly ? "missing" : "completed";
+  askDelete(done, `Clear ${done.length === 1 ? `this ${kind} download` : `${done.length} ${kind} downloads`}?`);
+};
+$("btn-missing").onclick = () => {
+  state.missingOnly = !state.missingOnly;
+  clearSel(); // a hidden row must not stay selected, or Delete would remove it
 };
 $("btn-details").onclick = () => setDetails(!showDetails);
 $("btn-pause-all").onclick = () => pause(visible().filter(isActive).map((i) => i.id));
@@ -768,6 +775,14 @@ document.addEventListener("paste", (e) => {
   if (document.querySelector("dialog[open]") || target(e).closest?.("input, textarea, select")) return;
   const url = firstUrl(e.clipboardData?.getData("text"));
   if (url) openComposer({ url });
+});
+// The Terminal theme's prompt line: a link, then Enter.
+$("term-prompt").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const text = $("term-input").value.trim();
+  if (!text) return;
+  $("term-input").value = "";
+  openComposer({ url: firstUrl(text) || text });
 });
 let drag = 0;
 document.addEventListener("dragenter", (e) => { if ([...(e.dataTransfer?.types || [])].some((t) => t === "text/uri-list" || t === "text/plain")) { drag++; $("drop").hidden = false; } });
@@ -913,7 +928,7 @@ async function probe() {
     try {
       const [name, n] = await invoke("add_metalink", { url });
       $("dlg-add").close();
-      if (state.view !== "all" && state.view !== "active") state.view = "all";
+      showNewDownloads();
       toast(`Downloading ${esc(name)} from ${n} address${n === 1 ? "" : "es"}`, "dl");
     } catch (e) { setState("error", `Couldn't read that Metalink: ${e}`); }
     return;
@@ -984,7 +999,7 @@ $("pl-go").onclick = async () => {
   const entries = pl.items.filter((e) => pl.picked.has(e.url)).map((e) => ({ url: e.url, title: e.title }));
   const n = await invoke("add_playlist", { entries, mode: pl.mode }).catch(() => 0);
   $("dlg-playlist").close();
-  if (state.view !== "all" && state.view !== "active") state.view = "all";
+  showNewDownloads();
   toast(`Adding ${n} download${n === 1 ? "" : "s"}`, "dl");
 };
 
@@ -1042,7 +1057,7 @@ $("grab-all").onclick = () => { const list = grabVisible(); const all = list.eve
 $("grab-go").onclick = async () => {
   const n = await invoke("add_links", { text: [...grab.picked].join("\n") }).catch(() => 0);
   $("dlg-grab").close();
-  if (state.view !== "all" && state.view !== "active") state.view = "all";
+  showNewDownloads();
   toast(`Adding ${n} download${n === 1 ? "" : "s"}`, "dl");
 };
 
@@ -1054,7 +1069,7 @@ $("add-url").addEventListener("paste", async (e) => {
   const n = await invoke("add_links", { text }).catch(() => 0);
   if (!n) return toast("No links found in what you pasted", "err");
   $("dlg-add").close();
-  if (state.view !== "all" && state.view !== "active") state.view = "all";
+  showNewDownloads();
   toast(`Adding ${n} download${n === 1 ? "" : "s"}`, "dl");
 });
 $("add-url").addEventListener("input", () => { clearTimeout(add.timer); add.timer = window.setTimeout(probe, 400); });
@@ -1074,7 +1089,7 @@ async function submitAdd(start: boolean) {
   if (!filename) return;
   const id = await call("add_download", { req: { url: $("add-url").value.trim(), filename, dir: add.dir || settings().downloadDir, headers: add.headers, start } });
   $("dlg-add").close();
-  if (state.view !== "all" && state.view !== "active") state.view = "all";
+  showNewDownloads();
   select(id);
   toast(start ? `Downloading ${esc(filename)}` : `${esc(filename)} added for later`, start ? "dl" : "ok");
 }
@@ -1107,6 +1122,11 @@ $("set-api").addEventListener("change", () => {
   }
 });
 $("set-api-port").addEventListener("input", apiHint);
+// Picking a row height previews it at once; Cancel puts the saved one back.
+let setRows = "normal";
+const applyRows = (v: string | undefined) => { $("list").dataset.rows = v || "normal"; };
+function renderRows() { $("set-rows").querySelectorAll<HTMLElement>("[data-v]").forEach((b) => b.classList.toggle("on", b.dataset.v === setRows)); }
+$("set-rows").addEventListener("click", (e) => { const b = target(e).closest<HTMLElement>("[data-v]"); if (b) { setRows = b.dataset.v!; renderRows(); applyRows(setRows); } });
 function renderScale() { $("set-scale").querySelectorAll<HTMLElement>("[data-v]").forEach((b) => b.classList.toggle("on", Number(b.dataset.v) === setScale)); }
 $("set-scale").addEventListener("click", (e) => { const b = target(e).closest<HTMLElement>("[data-v]"); if (b) { setScale = Number(b.dataset.v); renderScale(); applyScale(setScale); } });
 function renderDebridProvider() { $("set-debrid-provider").querySelectorAll<HTMLElement>("[data-v]").forEach((b) => b.classList.toggle("on", b.dataset.v === setDebridProvider)); }
@@ -1149,6 +1169,14 @@ $("set-seed").addEventListener("click", (e) => { const b = target(e).closest<HTM
 function renderThemeChoice() {
   $("set-theme").querySelectorAll<HTMLElement>("[data-v]").forEach((b) => b.classList.toggle("on", b.dataset.v === setThemeChoice));
 }
+// The same choices in Settings and in the welcome dialog.
+const THEMES: [string, string][] = [
+  ["system", "System"], ["light", "Light"], ["dark", "Dark"],
+  ["terminal-light", "Terminal Light"], ["terminal-dark", "Terminal Dark"],
+  ["flat98", "Flat 98"], ["win98", "Win98"], ["system7", "Mac System 7"], ["platinum", "Mac Platinum"],
+  ["cde", "Linux CDE"], ["gnome2", "Linux GNOME 2"],
+];
+for (const id of ["set-theme", "welcome-theme"]) $(id).innerHTML = THEMES.map(([v, label]) => `<button type="button" data-v="${v}">${label}</button>`).join("");
 // Picking a theme previews it at once; Cancel puts the saved one back.
 $("set-theme").addEventListener("click", (e) => {
   const b = target(e).closest<HTMLElement>("[data-v]");
@@ -1157,7 +1185,7 @@ $("set-theme").addEventListener("click", (e) => {
   renderThemeChoice();
   window.setTheme(setThemeChoice);
 });
-const restoreTheme = () => { window.setTheme(settings().theme); applyScale(settings().uiScale); };
+const restoreTheme = () => { window.setTheme(settings().theme); applyScale(settings().uiScale); applyRows(settings().rowHeight); };
 $("dlg-settings").addEventListener("cancel", restoreTheme); // Escape
 $("dlg-settings").addEventListener("close", () => { restoreTheme(); applyScale(state.settings?.uiScale); });
 function openSettings(tab = "general") {
@@ -1189,6 +1217,8 @@ function openSettings(tab = "general") {
   renderDebridProvider();
   setScale = s.uiScale || 100;
   renderScale();
+  setRows = s.rowHeight || "normal";
+  renderRows();
   setVideoDef = s.videoDefault || "ask";
   $("set-subs").value = s.videoSubtitles || "";
   setSponsor = s.videoSponsorblock || "off";
@@ -1295,7 +1325,7 @@ function renderLimits() {
   if (document.activeElement !== c) c.value = LIMITS.includes(setLimitKib) ? "" : String(setLimitKib);
 }
 $("set-limits").addEventListener("click", (e) => { const b = target(e).closest<HTMLElement>("[data-k]"); if (b) { setLimitKib = Number(b.dataset.k); renderLimits(); } });
-$("set-limit-custom").addEventListener("input", (e) => { setLimitKib = Math.max(0, Number.parseInt($("set-limit-custom").value, 10) || 0); renderLimits(); });
+$("set-limit-custom").addEventListener("input", () => { setLimitKib = Math.max(0, Number.parseInt($("set-limit-custom").value, 10) || 0); renderLimits(); });
 function showTab(tab: string) {
   $("set-err").textContent = "";
   $("set-nav").querySelectorAll<HTMLElement>("[data-tab]").forEach((b) => b.classList.toggle("on", b.dataset.tab === tab));
@@ -1477,6 +1507,7 @@ $("form-settings").addEventListener("submit", async (e) => {
     debridProvider: setDebridProvider,
     debridToken: $("set-debrid").value.trim(),
     uiScale: setScale,
+    rowHeight: setRows,
     videoDefault: setVideoDef,
     videoSubtitles: $("set-subs").value.trim(),
     videoSponsorblock: setSponsor,
@@ -1551,6 +1582,8 @@ $("open-logs").onclick = () => call("open_log_folder");
 function ingest(items: Item[]) {
   // Torrents (also ones added before this category existed) get their own.
   for (const it of items) if (Array.isArray(it.torrentFiles)) it.category = "Torrents";
+  // A download just added would be hidden by the Missing filter.
+  if (state.missingOnly && items.some((i) => !byId(i.id))) state.missingOnly = false;
   state.items = items;
   let total = 0;
   for (const it of items) {
@@ -1798,6 +1831,7 @@ async function boot() {
   state.settings = s.settings;
   window.setTheme(s.settings.theme);
   applyScale(s.settings.uiScale);
+  applyRows(s.settings.rowHeight);
   state.pending = s.pending;
   const info = await invoke("app_info").catch(() => null);
   state.tag = info?.tag ?? ""; state.repo = info?.repo ?? "";
@@ -1828,6 +1862,7 @@ async function boot() {
       state.totalHist.push(0);
       if (state.totalHist.length > HISTORY) state.totalHist.shift();
       areaChart($("net-graph"), state.totalHist);
+      $("net-spark").textContent = textSpark(state.totalHist);
     }
   }, 500);
   addEventListener("resize", () => render());

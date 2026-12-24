@@ -28,6 +28,7 @@ jobs:
         run: npm ci && npm run build
       - name: Test browser handoff fallback
         run: node tools/test_extension.cjs
+      - run: node tools/test_ui.cjs
       - run: cargo test --workspace
       - run: cargo build -p swiftdl-app
 

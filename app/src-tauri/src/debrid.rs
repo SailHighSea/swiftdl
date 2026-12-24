@@ -55,8 +55,9 @@ pub struct Direct {
     pub size: Option<u64>,
 }
 
+type Domains = HashMap<&'static str, (Instant, Vec<String>)>;
 /// Each service's supported hosts, kept for six hours.
-static DOMAINS: LazyLock<Mutex<HashMap<&'static str, (Instant, Vec<String>)>>> = LazyLock::new(Default::default);
+static DOMAINS: LazyLock<Mutex<Domains>> = LazyLock::new(Default::default);
 
 fn strings(v: &Value) -> impl Iterator<Item = String> + '_ {
     v.as_array().into_iter().flatten().filter_map(|s| s.as_str().map(str::to_string))
@@ -76,11 +77,10 @@ fn parse_domains(p: Provider, body: &str) -> Result<Vec<String>> {
 }
 
 async fn domains(client: &Client, p: Provider) -> Result<Vec<String>> {
-    if let Some((at, list)) = DOMAINS.lock().unwrap().get(p.key()) {
-        if at.elapsed() < Duration::from_secs(6 * 3600) {
+    if let Some((at, list)) = DOMAINS.lock().unwrap().get(p.key())
+        && at.elapsed() < Duration::from_secs(6 * 3600) {
             return Ok(list.clone());
         }
-    }
     let url = match p {
         Provider::Real => format!("{REAL}/hosts/domains"),
         Provider::All => format!("{ALL}/hosts/domains?agent=swiftdl"),

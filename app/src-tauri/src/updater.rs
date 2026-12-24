@@ -320,11 +320,7 @@ fn portable_entry(name: &str) -> Option<PathBuf> {
     if parts.iter().any(|p| p.is_empty() || *p == "." || *p == ".." || p.contains(':')) {
         return None;
     }
-    let wanted = match parts[..] {
-        ["SwiftDL.exe"] => true,
-        ["extension" | "extension-firefox", _, ..] => true,
-        _ => false,
-    };
+    let wanted = matches!(parts[..], ["SwiftDL.exe"] | ["extension" | "extension-firefox", _, ..]);
     wanted.then(|| parts.iter().collect())
 }
 

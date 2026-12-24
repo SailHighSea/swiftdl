@@ -277,12 +277,14 @@ async fn download_segmented(
         let shared = shared.clone();
         tokio::spawn(async move {
             let mut tick = tokio::time::interval(Duration::from_millis(250));
-            for n in 0u64.. {
+            let mut n = 0u64;
+            loop {
                 tick.tick().await;
                 shared.publish(size);
-                if n % (SAVE_EVERY.as_millis() as u64 / 250) == 0 {
+                if n.is_multiple_of(SAVE_EVERY.as_millis() as u64 / 250) {
                     let _ = save();
                 }
+                n += 1;
             }
         })
     };

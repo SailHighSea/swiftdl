@@ -239,9 +239,7 @@ impl DownloadManager {
     pub fn new(app: AppHandle, data_dir: PathBuf, default_download_dir: PathBuf) -> Result<Arc<Self>> {
         std::fs::create_dir_all(&data_dir)?;
         let mut settings: Settings = load_json(&data_dir.join("settings.json")).unwrap_or_default();
-        settings.tidy_categories();
-        settings.tidy_update_interval();
-        settings.tidy_list_sort_by();
+        settings.tidy();
         if settings.download_dir.as_os_str().is_empty() {
             settings.download_dir = default_download_dir;
         }
@@ -416,15 +414,11 @@ impl DownloadManager {
     }
 
     pub fn set_settings(self: &Arc<Self>, mut settings: Settings) {
-        settings.tidy_categories();
-        settings.tidy_ignored_types();
-        if settings.torrent_links != self.settings().torrent_links {
-            if let Err(e) = crate::torrent::set_handlers(settings.torrent_links) {
+        settings.tidy();
+        if settings.torrent_links != self.settings().torrent_links
+            && let Err(e) = crate::torrent::set_handlers(settings.torrent_links) {
                 crate::applog::error(format!("could not change magnet and .torrent handlers: {e:#}"));
             }
-        }
-        settings.tidy_update_interval();
-        settings.tidy_list_sort_by();
         crate::media::set_proxy(&settings.proxy);
         crate::media::set_bind(&settings.bind_address);
         self.apply_limit(settings.speed_limit_kib);
@@ -432,11 +426,10 @@ impl DownloadManager {
             crate::applog::error(format!("could not update browser extension offer: {e:#}"));
         }
         crate::applog::set_verbose(settings.debug_log);
-        if settings.start_with_system != self.settings().start_with_system {
-            if let Err(e) = crate::autostart::set(settings.start_with_system) {
+        if settings.start_with_system != self.settings().start_with_system
+            && let Err(e) = crate::autostart::set(settings.start_with_system) {
                 crate::applog::error(format!("could not change start with system: {e:#}"));
             }
-        }
         // Open windows (download windows) follow the theme at once.
         let _ = self.app.emit("settings", &settings);
         {
@@ -1207,7 +1200,7 @@ impl DownloadManager {
         };
         self.taskbar_progress(&snapshot);
         let _ = self.app.emit("downloads", snapshot);
-        if active && n % 10 == 0 {
+        if active && n.is_multiple_of(10) {
             self.save();
         }
     }
@@ -1277,11 +1270,13 @@ impl DownloadManager {
         let this = self.clone();
         tauri::async_runtime::spawn(async move {
             let mut tick = tokio::time::interval(Duration::from_millis(500));
-            for n in 0u64.. {
+            let mut n = 0u64;
+            loop {
                 tick.tick().await;
                 this.check_start_time();
-                if n % 10 == 0 { this.schedule(); }
+                if n.is_multiple_of(10) { this.schedule(); }
                 this.tick(n);
+                n += 1;
             }
         });
         self.schedule();

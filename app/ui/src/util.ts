@@ -125,6 +125,50 @@ export function when(ms: number | null | undefined): string {
   return d.toLocaleDateString([], { month: "short", day: "numeric" });
 }
 const ESC: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+/** A finished download whose file is no longer where it was saved. */
+export const isMissing = (it: { id: number; status: string }, gone: ReadonlySet<number>): boolean => it.status === "completed" && gone.has(it.id);
+/** The one-click button at the end of a list row: [action, icon, label]. */
+// The characters the Terminal theme shows in place of icons, by view or
+// category. \uFE0E keeps a symbol as text rather than a colour emoji.
+const GLYPHS: Record<string, string> = {
+  all: "≡", active: "↓", completed: "✓\uFE0E", failed: "✗\uFE0E",
+  Video: "▶\uFE0E", Music: "♪", Programs: ">_", Compressed: "▤", Torrents: "∩", Documents: "¶", Images: "▨", Other: "·",
+};
+export const typeGlyph = (key: string): string => GLYPHS[key] ?? "·";
+
+// The Terminal theme draws progress and speed history with block characters.
+export const textBar = (pct: number, length = 10): string => {
+  const full = Math.max(0, Math.min(length, Math.floor((pct / 100) * length)));
+  return "█".repeat(full) + "░".repeat(length - full);
+};
+/** Speed of each part of a download, worked out from how far it moved since the
+ *  last look. Parts are told apart by where they start in the file. */
+export type PartSpeeds = Map<number, { pos: number; at: number; speed: number }>;
+export function trackParts(prev: PartSpeeds, segments: [number, number, number][], now: number): PartSpeeds {
+  return new Map(segments.map(([start, pos]) => {
+    const old = prev.get(start);
+    if (!old) return [start, { pos, at: now, speed: 0 }];
+    const dt = (now - old.at) / 1000;
+    if (dt < 0.2) return [start, old]; // a redraw between two updates
+    const raw = Math.max(0, pos - old.pos) / dt;
+    return [start, { pos, at: now, speed: old.speed ? old.speed * 0.6 + raw * 0.4 : raw }];
+  }));
+}
+export const textSpark = (values: number[], length = 18): string => {
+  const tail = values.slice(-length), max = Math.max(1, ...tail);
+  return tail.map((v) => "▁▂▃▄▅▆▇█"[Math.round((Math.max(0, v) / max) * 7)]).join("");
+};
+const TERM_STATE: Record<string, string> = { completed: "ok", queued: "wait", paused: "hold", error: "err" };
+/** `known` is what a running download can say: a percentage, or the size received when the total is unknown. */
+export const termState = (status: string, known: string, queue = 0): string =>
+  status === "queued" && queue ? `wait #${queue}` : TERM_STATE[status] ?? known;
+
+export function rowAction(status: string): [string, string, string] {
+  if (status === "completed") return ["folder", "folder", "Show in folder"];
+  if (status === "error") return ["resume", "retry", "Retry"];
+  if (status === "paused") return ["resume", "play", "Resume"];
+  return ["pause", "pause", "Pause"];
+}
 export const esc = (s: unknown): string => String(s ?? "").replace(/[&<>"']/g, (c) => ESC[c]);
 export const host = (url: string): string => { try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return ""; } };
 

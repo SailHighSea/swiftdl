@@ -13,6 +13,7 @@ pub struct Metalink {
     pub urls: Vec<String>,
 }
 
+#[cfg(test)]
 pub fn is_metalink(url: &str) -> bool {
     let path = url.split(['?', '#']).next().unwrap_or("").to_ascii_lowercase();
     path.ends_with(".meta4") || path.ends_with(".metalink")

@@ -11,7 +11,7 @@ import "./dropdown.css";
 import "./dropdown.js";
 import { invoke, listen, currentWindow, LogicalSize, $ } from "./api";
 import type { Item, Incoming, Header, MediaInfo, TorrentInfo, AddRequest, ProbeInfo, Settings, Quality } from "./api";
-import { icon, CATS, catOf, catDir, bytes, speed, dur, when, esc, host, catInfo, segBar } from "./util";
+import { icon, CATS, catOf, catDir, bytes, speed, dur, when, esc, host, catInfo, segBar, textBar, trackParts, type PartSpeeds } from "./util";
 
 const win = currentWindow();
 
@@ -647,7 +647,7 @@ async function progressView(id: number) {
   });
 }
 
-let layout = "";
+let layout = "", partSpeeds: PartSpeeds = new Map();
 function render() {
   const it = current;
   if (!it) return;
@@ -662,7 +662,9 @@ function render() {
   const torrent = Array.isArray(it.torrentFiles);
   const media = !!it.format || torrent;
   const showDetails = details && !media && (state === "run" || state === "paused");
-  const key = `${state}:${showDetails}`;
+  // The Terminal themes show the parts as a live log instead of a table.
+  const term = !!document.documentElement.dataset.term;
+  const key = `${state}:${showDetails}:${term}`;
   if (layout !== key) {
     layout = key;
     const buttons = {
@@ -677,7 +679,9 @@ function render() {
       <div class="segbar" id="p-bar"></div>
       <div class="p-meta" id="p-right"></div>
       <div class="kv" id="p-kv"></div>
-      ${showDetails ? `<div class="conn"><div class="cscroll"><table class="ctable"><thead><tr><th>Part</th><th>Size</th><th>Received</th><th>Status</th></tr></thead><tbody id="p-rows"></tbody></table></div></div>` : ""}
+      ${!showDetails ? "" : term
+        ? `<div class="conn plog"><div class="plog-cmd"><b>$</b> parts --watch</div><div class="cscroll" id="p-rows"></div><div class="plog-map" id="p-map" aria-hidden="true"></div></div>`
+        : `<div class="conn"><div class="cscroll"><table class="ctable"><thead><tr><th>Part</th><th>Size</th><th>Received</th><th>Status</th></tr></thead><tbody id="p-rows"></tbody></table></div></div>`}
       <div class="d-foot">
         ${!media && (state === "run" || state === "paused") ? `<button class="ghost-btn" data-a="details">${icon(showDetails ? "chevUp" : "chevDown")}${showDetails ? "Hide details" : "Show details"}</button>` : ""}
         <span class="grow"></span>${buttons}
@@ -711,8 +715,19 @@ function render() {
     row("Address", it.url);
   if ($("p-kv").innerHTML !== kv) $("p-kv").innerHTML = kv;
 
-  if (showDetails) {
-    const segs = (it.segments || []).filter(([s, , e]) => e > s);
+  const segs = (it.segments || []).filter(([s, , e]) => e > s);
+  partSpeeds = state === "run" ? trackParts(partSpeeds, segs, performance.now()) : new Map();
+  if (showDetails && term) {
+    segs.sort((a, b) => a[0] - b[0]);
+    const part = ([s, p, e]: [number, number, number]) => Math.min(100, ((p - s) / (e - s)) * 100);
+    $("p-rows").innerHTML = segs.map((seg, n) => {
+      const [s, p, e] = seg, done = p >= e, rate = partSpeeds.get(s)?.speed || 0;
+      const note = done ? "done" : paused ? "hold" : rate ? speed(rate) : "recv";
+      return `<div class="${done ? "done" : ""}"><span>${`[${n + 1}]`.padEnd(4)}</span> <b aria-hidden="true">${textBar(part(seg), 28)}</b> ${`${Math.floor(part(seg))}%`.padStart(4)}  <span class="note">${note}</span></div>`;
+    }).join("") || `<div class="muted">Parts appear once the download starts.</div>`;
+    // Each block is as wide as its part of the file.
+    $("p-map").innerHTML = segs.map((seg) => `<i class="${seg[1] >= seg[2] ? "done" : ""}" style="flex-grow:${seg[2] - seg[0]};--got:${part(seg)}%"></i>`).join("");
+  } else if (showDetails) {
     $("p-rows").innerHTML = segs.map(([s, p, e], n) => {
       const done = p >= e;
       return `<tr class="${done ? "done" : ""}"><td>${n + 1}</td><td>${bytes(e - s)}</td><td>${Math.floor(((p - s) / Math.max(1, e - s)) * 100)}%</td><td>${done ? "Done" : paused ? "Paused" : "Receiving"}</td></tr>`;

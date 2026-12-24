@@ -461,8 +461,8 @@ async fn fetch(client: &Client, url: &str, dest: &Path, note: &Note, label: &str
             loop {
                 tokio::time::sleep(Duration::from_millis(400)).await;
                 let (got, total) = (progress.downloaded.load(Ordering::Relaxed), progress.total.load(Ordering::Relaxed));
-                if total > 0 {
-                    set_note(&note, format!("{label} · {}%", got * 100 / total));
+                if let Some(pct) = (got * 100).checked_div(total) {
+                    set_note(&note, format!("{label} · {pct}%"));
                 }
             }
         })

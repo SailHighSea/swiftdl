@@ -57,7 +57,7 @@ pub fn find_links(html: &str, page: &Url) -> Vec<Found> {
         if !seen.insert(url.to_string()) {
             continue;
         }
-        let name = url.path_segments().and_then(|s| s.filter(|p| !p.is_empty()).last()).map(|n| percent_decode(n)).unwrap_or_default();
+        let name = url.path_segments().and_then(|s| { let mut s = s; s.rfind(|p| !p.is_empty()) }).map(percent_decode).unwrap_or_default();
         found.push(Found { url: url.to_string(), name });
         if found.len() >= 2000 {
             break;
@@ -71,13 +71,12 @@ fn percent_decode(s: &str) -> String {
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
-        if bytes[i] == b'%' && i + 3 <= bytes.len() {
-            if let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
+        if bytes[i] == b'%' && i + 3 <= bytes.len()
+            && let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
                 out.push(v);
                 i += 3;
                 continue;
             }
-        }
         out.push(bytes[i]);
         i += 1;
     }

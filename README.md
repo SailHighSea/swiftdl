@@ -96,7 +96,7 @@ When your browser hands over a file, a small window asks where to save it. Press
 
 </td>
 <td width="50%" valign="top">
-<img src="docs/assets/window-progress.png" alt="Download window with live progress and the per-connection view" />
+<img src="docs/assets/window-progress.png" alt="Download window with live progress and a live log of each part" />
 </td>
 </tr>
 <tr>
@@ -179,7 +179,9 @@ SwiftDL checks the file before downloading: its real name, size, type and whethe
 - **Lives in the tray** and starts with your computer. Close the window and downloads keep going.
 - **Progress on the taskbar button.**
 - **Tidy by default.** Files are sorted into Video, Music, Programs, Compressed and Documents folders.
-- **Light and dark,** an interface size setting from 90 to 150%, and classic themes (Flat 98, Win98, Mac System 7, Mac Platinum, Linux CDE and Linux GNOME 2).
+- **Find what went missing.** Finished downloads whose file was moved or deleted are tagged, and the Missing button shows only those.
+- **Rows as tall as you like.** Compact, Normal or Comfortable, in Settings.
+- **A terminal look** that follows your computer's light or dark setting, an interface size from 90 to 150%, and a few other themes in Settings.
 
 </td>
 </tr>
@@ -198,25 +200,6 @@ On Windows and Linux you can stop SwiftDL opening magnet links and .torrent file
 To leave some file types to the browser, list them under **Settings → Ignored file types** (like `pdf, jpg`). A link you send to SwiftDL yourself is still downloaded.
 
 <p align="center"><img src="docs/assets/window-torrent.png" width="620" alt="Torrent window: a folder tree with sizes and a priority for each file" /></p>
-
-### Classic themes
-
-Prefer a different look? Settings has six classic themes next to Light and Dark. The layout stays the same; only the colours, borders, fonts and corners change.
-
-<table>
-<tr>
-<td align="center" width="50%"><img src="docs/assets/theme-win98.png" alt="Win98 theme" /><br><sub>Win98</sub></td>
-<td align="center" width="50%"><img src="docs/assets/theme-flat98.png" alt="Flat 98 theme" /><br><sub>Flat 98</sub></td>
-</tr>
-<tr>
-<td align="center"><img src="docs/assets/theme-platinum.png" alt="Mac Platinum theme" /><br><sub>Mac Platinum</sub></td>
-<td align="center"><img src="docs/assets/theme-system7.png" alt="Mac System 7 theme" /><br><sub>Mac System 7</sub></td>
-</tr>
-<tr>
-<td align="center"><img src="docs/assets/theme-gnome2.png" alt="Linux GNOME 2 theme" /><br><sub>Linux GNOME 2</sub></td>
-<td align="center"><img src="docs/assets/theme-cde.png" alt="Linux CDE theme" /><br><sub>Linux CDE</sub></td>
-</tr>
-</table>
 
 ## How it works
 

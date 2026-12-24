@@ -137,7 +137,7 @@ fn filename_from_disposition(value: &str) -> Option<String> {
 }
 
 fn filename_from_url(url: &reqwest::Url) -> Option<String> {
-    let last = url.path_segments()?.filter(|s| !s.is_empty()).last()?;
+    let last = url.path_segments()?.rfind(|s| !s.is_empty())?;
     Some(percent_decode_str(last).decode_utf8_lossy().into_owned())
 }
 

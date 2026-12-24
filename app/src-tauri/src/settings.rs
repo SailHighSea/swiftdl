@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 /// the folder and extensions are the user's (#30).
 #[derive(Clone, Serialize, Deserialize, PartialEq, Debug)]
 #[serde(rename_all = "camelCase", default)]
+#[derive(Default)]
 pub struct Category {
     pub name: String,
     /// A folder name inside the download folder ("Videos"), or a full path
@@ -15,11 +16,6 @@ pub struct Category {
     pub extensions: Vec<String>,
 }
 
-impl Default for Category {
-    fn default() -> Self {
-        Self { name: String::new(), folder: String::new(), extensions: vec![] }
-    }
-}
 
 const BUILT_IN: [(&str, &str); 6] = [
     ("Video", "mp4 mkv avi mov webm flv wmv m4v mpg mpeg 3gp ts"),
@@ -67,7 +63,8 @@ pub struct Settings {
     pub show_progress_window: bool,
     /// Closing the main window keeps SwiftDL running in the tray.
     pub close_to_tray: bool,
-    /// "system", "light" or "dark".
+    /// "system" (the default: the Terminal look, light or dark as the computer is),
+    /// "light", "dark" or another theme's name.
     pub theme: String,
     /// After a torrent finishes: "stop", a share ratio such as "1" or "2",
     /// or "forever".
@@ -130,6 +127,8 @@ pub struct Settings {
     pub skipped_update_version: String,
     /// How the list is ordered: "date", "name" or "size".
     pub list_sort_by: String,
+    /// Height of a row in the list: "compact", "normal" or "comfortable".
+    pub row_height: String,
 }
 
 impl Default for Settings {
@@ -179,6 +178,7 @@ impl Default for Settings {
             update_interval_hours: 12,
             skipped_update_version: String::new(),
             list_sort_by: "date".into(),
+            row_height: "normal".into(),
         }
     }
 }
@@ -194,7 +194,7 @@ impl Settings {
         let ext = Path::new(filename).extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
         self.categories
             .iter()
-            .find(|c| !ext.is_empty() && c.extensions.iter().any(|e| *e == ext))
+            .find(|c| !ext.is_empty() && c.extensions.contains(&ext))
             .map(|c| c.name.clone())
             .unwrap_or_else(|| "Other".into())
     }
@@ -230,6 +230,23 @@ impl Settings {
         Some(format!(".{ext} files are ignored in SwiftDL's settings. The browser keeps this download."))
     }
 
+    /// Puts right anything out of range, whether it was loaded or just saved.
+    pub fn tidy(&mut self) {
+        self.tidy_categories();
+        self.tidy_ignored_types();
+        self.tidy_update_interval();
+        self.tidy_list_sort_by();
+        self.tidy_row_height();
+        self.tidy_theme();
+    }
+
+    /// "Terminal" used to be a choice of its own; "System" is that look now.
+    pub fn tidy_theme(&mut self) {
+        if self.theme == "terminal" {
+            self.theme = "system".into();
+        }
+    }
+
     pub fn tidy_ignored_types(&mut self) {
         let mut seen = std::collections::HashSet::new();
         self.ignored_types = std::mem::take(&mut self.ignored_types)
@@ -243,6 +260,12 @@ impl Settings {
     pub fn tidy_update_interval(&mut self) {
         if !matches!(self.update_interval_hours, 1 | 6 | 12 | 24) {
             self.update_interval_hours = 12;
+        }
+    }
+
+    pub fn tidy_row_height(&mut self) {
+        if !matches!(self.row_height.as_str(), "compact" | "normal" | "comfortable") {
+            self.row_height = "normal".into();
         }
     }
 
@@ -395,6 +418,30 @@ mod tests {
         assert!(json.contains(r#""listSortBy""#));
         let back: Settings = serde_json::from_str(&json).unwrap();
         assert_eq!(back.list_sort_by, "name");
+    }
+
+    #[test]
+    fn row_height_defaults_round_trips_and_rejects_unknown_values() {
+        let s: Settings = serde_json::from_str(r#"{}"#).unwrap();
+        assert_eq!(s.row_height, "normal");
+        let json = serde_json::to_string(&Settings { row_height: "compact".into(), ..Default::default() }).unwrap();
+        assert!(json.contains(r#""rowHeight":"compact""#));
+        for (value, kept) in [("compact", "compact"), ("comfortable", "comfortable"), ("", "normal"), ("tiny", "normal")] {
+            let mut s = Settings { row_height: value.into(), ..Default::default() };
+            s.tidy_row_height();
+            assert_eq!(s.row_height, kept);
+        }
+    }
+
+    #[test]
+    fn terminal_choice_becomes_system() {
+        let mut s = Settings { theme: "terminal".into(), ..Settings::default() };
+        s.tidy();
+        assert_eq!(s.theme, "system");
+        s.theme = "terminal-dark".into();
+        s.tidy();
+        assert_eq!(s.theme, "terminal-dark");
+        assert_eq!(Settings::default().theme, "system");
     }
 
     #[test]

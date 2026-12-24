@@ -108,6 +108,8 @@ export interface Settings {
   skippedUpdateVersion: string;
   /** How the list is ordered: "date", "name" or "size". */
   listSortBy: "date" | "name" | "size";
+  /** "compact", "normal" or "comfortable". */
+  rowHeight: string;
 }
 
 export interface Incoming {

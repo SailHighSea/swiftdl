@@ -6,7 +6,25 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- The browser extension's video button and quality menu have a terminal look: a "$ download" prompt, square corners
+  and an orange outline.
+- The System theme is now the Terminal look, following your computer's light or dark setting, and is the default. The
+  separate "Terminal" choice is gone. Light, Dark and the other themes stay.
+- In the Terminal look, the download window's details are a live log: a bar, percentage and speed for each part, and
+  a map of where each part sits in the file.
+
 ### Added
+- A Terminal theme with monospace type, square corners, block progress bars, text-character icons, an orange accent
+  and a link prompt under the list. Terminal Light and Terminal Dark hold it to one.
+- Settings has "Row height": Compact, Normal or Comfortable rows in the download list.
+- A new app icon: a white pixel arrow over an orange progress bar on a near-black square. The window, installer and
+  browser extension use it too.
+- The download list is a compact table with Name, Size, Progress, Speed and ETA / Date columns, a file-type icon on
+  each row and a button to pause, resume, retry or show the file in its folder. It replaces the extension and category
+  labels.
+- A Missing button beside the sort choices shows only the downloads whose file has been moved or deleted. The clear
+  button then removes just those from the list. It appears only when something is missing.
 - Merged upstream SwiftDL 0.6.6 and 0.6.7 (see below): update check interval, skipped version, progress and SHA256
   check on update downloads, Missing file tag, sorting by name, date or size, a plain-GET fallback when a server
   rejects the range probe, and a yt-dlp update and retry on HTTP 403. Updates still come from this repository, portable
@@ -27,6 +45,7 @@ uses [Semantic Versioning](https://semver.org/).
   page is reloaded.
 
 ### Fixed
+- Terminal look: a download of unknown size shows how much has arrived, and a queued one shows its place in line.
 - Updating a portable copy no longer runs the setup program. On Windows it replaces the files in the portable folder
   and restarts (`data` is left alone); on macOS and Linux it offers the portable download.
 - Extensionless direct media links (such as CDN video URLs with `Content-Type: video/mp4`) now infer their file extension and are sorted into the matching category folder instead of Other (#36).
