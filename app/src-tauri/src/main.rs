@@ -92,6 +92,10 @@ fn main() {
     if let Some(dir) = browser::portable_dir() {
         // SAFETY: nothing else is running yet.
         unsafe { std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", dir.join("data").join("webview")) };
+        #[cfg(windows)]
+        if let Ok(exe) = std::env::current_exe() {
+            updater::remove_old_programs(&exe);
+        }
     }
 
     tauri::Builder::default()
@@ -118,8 +122,8 @@ fn main() {
             if let Err(e) = browser::register(&data_dir) {
                 applog::error(format!("browser integration not registered: {e:#}"));
             }
-            if let Err(e) = torrent::register_handlers() {
-                applog::error(format!("magnet and .torrent handlers not registered: {e:#}"));
+            if let Err(e) = torrent::set_handlers(mgr.settings().torrent_links) {
+                applog::error(format!("magnet and .torrent handlers not updated: {e:#}"));
             }
             if let Err(e) = browser::offer_extension(mgr.settings().offer_extension) {
                 applog::error(format!("could not offer the browser extension: {e:#}"));
@@ -192,9 +196,11 @@ fn main() {
             commands::resume,
             commands::restart,
             commands::remove,
+            commands::check_files_exists,
             commands::open_file,
             commands::open_folder,
             commands::set_settings,
+            commands::set_skipped_update_version,
             commands::open_url,
             commands::extension_dir,
             commands::open_extension_folder,

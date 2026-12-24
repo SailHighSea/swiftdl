@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 /// the folder and extensions are the user's (#30).
 #[derive(Clone, Serialize, Deserialize, PartialEq, Debug)]
 #[serde(rename_all = "camelCase", default)]
+#[derive(Default)]
 pub struct Category {
     pub name: String,
     /// A folder name inside the download folder ("Videos"), or a full path
@@ -15,11 +16,6 @@ pub struct Category {
     pub extensions: Vec<String>,
 }
 
-impl Default for Category {
-    fn default() -> Self {
-        Self { name: String::new(), folder: String::new(), extensions: vec![] }
-    }
-}
 
 const BUILT_IN: [(&str, &str); 6] = [
     ("Video", "mp4 mkv avi mov webm flv wmv m4v mpg mpeg 3gp ts"),
@@ -67,7 +63,8 @@ pub struct Settings {
     pub show_progress_window: bool,
     /// Closing the main window keeps SwiftDL running in the tray.
     pub close_to_tray: bool,
-    /// "system", "light" or "dark".
+    /// "system" (the default: the Terminal look, light or dark as the computer is),
+    /// "light", "dark" or another theme's name.
     pub theme: String,
     /// After a torrent finishes: "stop", a share ratio such as "1" or "2",
     /// or "forever".
@@ -97,6 +94,10 @@ pub struct Settings {
     pub watch_clipboard: bool,
     /// Unpack finished .zip, .tar.gz and .7z files into a folder beside them.
     pub extract_archives: bool,
+    /// Open magnet links and .torrent files with SwiftDL.
+    pub torrent_links: bool,
+    /// File types the browser keeps for itself: lowercase, without the dot.
+    pub ignored_types: Vec<String>,
     /// Interface size in percent (90-150).
     pub ui_scale: u32,
     /// What a video link does: "ask" (the New download window), or start at once
@@ -120,6 +121,14 @@ pub struct Settings {
     pub debrid_provider: String,
     /// The service's API token. Empty = not used.
     pub debrid_token: String,
+    /// Hours between automatic update checks (1, 6, 12 or 24).
+    pub update_interval_hours: u32,
+    /// Version the user skipped. Empty = nothing skipped.
+    pub skipped_update_version: String,
+    /// How the list is ordered: "date", "name" or "size".
+    pub list_sort_by: String,
+    /// Height of a row in the list: "compact", "normal" or "comfortable".
+    pub row_height: String,
 }
 
 impl Default for Settings {
@@ -153,6 +162,8 @@ impl Default for Settings {
             bind_address: String::new(),
             watch_clipboard: false,
             extract_archives: false,
+            torrent_links: true,
+            ignored_types: vec![],
             ui_scale: 100,
             video_default: "ask".into(),
             video_subtitles: String::new(),
@@ -164,6 +175,10 @@ impl Default for Settings {
             api_lan: false,
             debrid_provider: "realdebrid".into(),
             debrid_token: String::new(),
+            update_interval_hours: 12,
+            skipped_update_version: String::new(),
+            list_sort_by: "date".into(),
+            row_height: "normal".into(),
         }
     }
 }
@@ -179,7 +194,7 @@ impl Settings {
         let ext = Path::new(filename).extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
         self.categories
             .iter()
-            .find(|c| !ext.is_empty() && c.extensions.iter().any(|e| *e == ext))
+            .find(|c| !ext.is_empty() && c.extensions.contains(&ext))
             .map(|c| c.name.clone())
             .unwrap_or_else(|| "Other".into())
     }
@@ -193,6 +208,70 @@ impl Settings {
             PathBuf::from(folder)
         } else {
             self.download_dir.join(folder)
+        }
+    }
+
+    /// Why SwiftDL leaves this browser download alone, if its file type is
+    /// ignored. A link the user sent to SwiftDL by hand ("explicit") is taken.
+    pub fn ignored(&self, download: &serde_json::Value) -> Option<String> {
+        if download["explicit"].as_bool() == Some(true) {
+            return None;
+        }
+        let name = match download["filename"].as_str() {
+            Some(n) if !n.is_empty() => n,
+            _ => download["url"].as_str().unwrap_or("").split(['?', '#']).next().unwrap_or(""),
+        };
+        self.ignores(name)
+    }
+
+    pub fn ignores(&self, name: &str) -> Option<String> {
+        let name = name.to_lowercase();
+        let ext = self.ignored_types.iter().find(|e| name.strip_suffix(e.as_str()).is_some_and(|rest| rest.ends_with('.')))?;
+        Some(format!(".{ext} files are ignored in SwiftDL's settings. The browser keeps this download."))
+    }
+
+    /// Puts right anything out of range, whether it was loaded or just saved.
+    pub fn tidy(&mut self) {
+        self.tidy_categories();
+        self.tidy_ignored_types();
+        self.tidy_update_interval();
+        self.tidy_list_sort_by();
+        self.tidy_row_height();
+        self.tidy_theme();
+    }
+
+    /// "Terminal" used to be a choice of its own; "System" is that look now.
+    pub fn tidy_theme(&mut self) {
+        if self.theme == "terminal" {
+            self.theme = "system".into();
+        }
+    }
+
+    pub fn tidy_ignored_types(&mut self) {
+        let mut seen = std::collections::HashSet::new();
+        self.ignored_types = std::mem::take(&mut self.ignored_types)
+            .iter()
+            .flat_map(|e| e.split([',', ' ', ';']))
+            .map(|e| e.trim().trim_start_matches('*').trim_start_matches('.').to_lowercase())
+            .filter(|e| !e.is_empty() && seen.insert(e.clone()))
+            .collect();
+    }
+
+    pub fn tidy_update_interval(&mut self) {
+        if !matches!(self.update_interval_hours, 1 | 6 | 12 | 24) {
+            self.update_interval_hours = 12;
+        }
+    }
+
+    pub fn tidy_row_height(&mut self) {
+        if !matches!(self.row_height.as_str(), "compact" | "normal" | "comfortable") {
+            self.row_height = "normal".into();
+        }
+    }
+
+    pub fn tidy_list_sort_by(&mut self) {
+        if !matches!(self.list_sort_by.as_str(), "date" | "name" | "size") {
+            self.list_sort_by = "date".into();
         }
     }
 
@@ -264,11 +343,118 @@ mod tests {
     }
 
     #[test]
+    fn ignored_file_types_stay_in_the_browser() {
+        use serde_json::json;
+        let mut s = Settings { ignored_types: vec!["*.PDF, .tar.gz".into(), "pdf".into(), " ".into()], ..Default::default() };
+        s.tidy_ignored_types();
+        assert_eq!(s.ignored_types, ["pdf", "tar.gz"]);
+        assert!(s.ignored(&json!({ "url": "https://a.example/get?id=1", "filename": "Report.Pdf" })).is_some());
+        assert!(s.ignored(&json!({ "url": "https://a.example/x.tar.gz?t=1", "filename": "" })).is_some());
+        assert!(s.ignored(&json!({ "url": "https://a.example/x.gz" })).is_none());
+        assert!(s.ignored(&json!({ "url": "https://a.example/pdf" })).is_none());
+        assert!(s.ignored(&json!({ "url": "https://a.example/a.pdf", "explicit": true })).is_none());
+        assert!(s.ignored(&json!({ "url": 5, "filename": null })).is_none());
+        let old: Settings = serde_json::from_str("{}").unwrap();
+        assert!(old.torrent_links && old.ignored_types.is_empty());
+    }
+
+    #[test]
     fn older_settings_get_the_default_categories() {
         let s: Settings = serde_json::from_str(r#"{"sortIntoCategories":true}"#).unwrap();
         assert_eq!(s.categories, default_categories());
         assert!(s.queues.is_empty());
         assert_eq!(s.daily_start, "");
         assert_eq!(s.daily_end, "");
+        assert!(s.auto_update_check);
+        assert_eq!(s.update_interval_hours, 12);
+        assert_eq!(s.skipped_update_version, "");
+        assert_eq!(s.list_sort_by, "date");
+    }
+
+    #[test]
+    fn update_settings_round_trip_in_camel_case() {
+        let s = Settings {
+            auto_update_check: false,
+            update_interval_hours: 6,
+            skipped_update_version: "0.6.6".into(),
+            ..Default::default()
+        };
+        let json = serde_json::to_string(&s).unwrap();
+        assert!(json.contains(r#""autoUpdateCheck""#));
+        assert!(json.contains(r#""updateIntervalHours""#));
+        assert!(json.contains(r#""skippedUpdateVersion""#));
+        let back: Settings = serde_json::from_str(&json).unwrap();
+        assert!(!back.auto_update_check);
+        assert_eq!(back.update_interval_hours, 6);
+        assert_eq!(back.skipped_update_version, "0.6.6");
+    }
+
+    #[test]
+    fn invalid_update_intervals_become_twelve_hours() {
+        for hours in [0, 5, 7, 999] {
+            let mut s = Settings {
+                update_interval_hours: hours,
+                ..Default::default()
+            };
+            s.tidy_update_interval();
+            assert_eq!(s.update_interval_hours, 12);
+        }
+        for hours in [1, 6, 12, 24] {
+            let mut s = Settings {
+                update_interval_hours: hours,
+                ..Default::default()
+            };
+            s.tidy_update_interval();
+            assert_eq!(s.update_interval_hours, hours);
+        }
+    }
+
+    #[test]
+    fn list_sort_by_defaults_and_round_trips() {
+        let s: Settings = serde_json::from_str(r#"{}"#).unwrap();
+        assert_eq!(s.list_sort_by, "date");
+        let s2 = Settings { list_sort_by: "name".into(), ..Default::default() };
+        let json = serde_json::to_string(&s2).unwrap();
+        assert!(json.contains(r#""listSortBy""#));
+        let back: Settings = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.list_sort_by, "name");
+    }
+
+    #[test]
+    fn row_height_defaults_round_trips_and_rejects_unknown_values() {
+        let s: Settings = serde_json::from_str(r#"{}"#).unwrap();
+        assert_eq!(s.row_height, "normal");
+        let json = serde_json::to_string(&Settings { row_height: "compact".into(), ..Default::default() }).unwrap();
+        assert!(json.contains(r#""rowHeight":"compact""#));
+        for (value, kept) in [("compact", "compact"), ("comfortable", "comfortable"), ("", "normal"), ("tiny", "normal")] {
+            let mut s = Settings { row_height: value.into(), ..Default::default() };
+            s.tidy_row_height();
+            assert_eq!(s.row_height, kept);
+        }
+    }
+
+    #[test]
+    fn terminal_choice_becomes_system() {
+        let mut s = Settings { theme: "terminal".into(), ..Settings::default() };
+        s.tidy();
+        assert_eq!(s.theme, "system");
+        s.theme = "terminal-dark".into();
+        s.tidy();
+        assert_eq!(s.theme, "terminal-dark");
+        assert_eq!(Settings::default().theme, "system");
+    }
+
+    #[test]
+    fn invalid_list_sort_by_becomes_date() {
+        for bad in ["", "foo", "DATE", "Name"] {
+            let mut s = Settings { list_sort_by: bad.into(), ..Default::default() };
+            s.tidy_list_sort_by();
+            assert_eq!(s.list_sort_by, "date");
+        }
+        for good in ["date", "name", "size"] {
+            let mut s = Settings { list_sort_by: good.into(), ..Default::default() };
+            s.tidy_list_sort_by();
+            assert_eq!(s.list_sort_by, good);
+        }
     }
 }

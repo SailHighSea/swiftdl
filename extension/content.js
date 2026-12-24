@@ -82,7 +82,6 @@
     }
     return location.href;
   }
-  const LOGO = `<svg viewBox="0 0 64 64" width="16" height="16" aria-hidden="true"><rect width="64" height="64" rx="14.5" fill="#24262b"/><g fill="#fff" transform="translate(13 13) scale(1.1875)"><rect x="4.5" y="3" width="4.4" height="12" rx="2.2"/><rect x="10.9" y="3" width="4.4" height="17" rx="2.2"/><rect x="16.7" y="3" width="4.4" height="17" rx="2.2"/><rect x="23.1" y="3" width="4.4" height="12" rx="2.2"/><path d="M6 21.5 16 28l10-6.5" fill="none" stroke="#fff" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/></g></svg>`;
 
   let host, root, wrap, btn, panel, video = null, hideTimer = 0, raf = 0, open = false;
   const positions = new WeakMap();
@@ -140,8 +139,28 @@
       .msg { font-size: 12.5px; color: #c7cad1; line-height: 1.45; }
       .panel:not(.note) .msg { padding: 8px 8px 10px; color: #a4a8b1; }
       .msg.err { color: #f0b3ae; }
+      /* Terminal style: mono, square corners, orange outline. */
+      * { font-family: "Cascadia Mono", Consolas, "SF Mono", Menlo, monospace; border-radius: 0 !important; }
+      .btn, .x, .btn:hover, .x:hover { background: #101114; border: 2px solid #ff8a1f; box-shadow: 0 6px 20px rgba(0,0,0,.35); }
+      .btn:hover, .x:hover { background: #1d1f25; }
+      .btn { padding: 0 10px; font-weight: 700; }
+      .x svg path { stroke: #ff8a1f; }
+      .btn .prompt { color: #ff8a1f; }
+      .btn .cur { width: 7px; height: 14px; margin-left: -5px; background: #ff8a1f; }
+      .btn .chev path, .btn .tick path { stroke: #8b909b; }
+      .btn .tick path { stroke: #7fd88f; }
+      .btn.done .cur { display: none; }
+      .panel { background: #15171b; box-shadow: inset 0 0 0 1px #3a3f47, 0 8px 24px rgba(0,0,0,.35); }
+      .panel.q { width: 230px; }
+      .panel.q::before { content: "# quality"; display: block; padding: 3px 10px 6px; border-bottom: 1px solid #2c3038; font-size: 12px; color: #8b909b; }
+      .qrow { gap: 8px; border-bottom: 1px dashed #2c3038; font-size: 12.5px; }
+      .qrow::before { content: ">"; visibility: hidden; }
+      .qrow:hover, .qrow:focus-visible { background: #ff8a1f; color: #101114; }
+      .qrow:hover::before, .qrow:focus-visible::before { visibility: visible; }
+      .qrow:hover .sz, .qrow:focus-visible .sz { color: #101114; }
+      .item:hover { box-shadow: inset 2px 0 0 #ff8a1f; }
     </style>
-    <div class="wrap"><div class="row"><button class="btn" title="Download with SwiftDL (drag to move)">${LOGO}<span>Download video</span><svg class="chev" width="10" height="10" viewBox="0 0 10 10"><path d="M2 3.5l3 3 3-3" stroke="#fff" stroke-width="1.4" fill="none" stroke-linecap="round"/></svg><svg class="tick" width="11" height="11" viewBox="0 0 12 12"><path d="M2.4 6.3l2.4 2.4 4.8-5.2" stroke="#fff" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button class="x" title="Hide this button until the page is reloaded" aria-label="Close"><svg width="10" height="10" viewBox="0 0 10 10"><path d="M2 2l6 6M8 2L2 8" stroke="#fff" stroke-width="1.5" stroke-linecap="round"/></svg></button></div><div class="panel"></div></div>`;
+    <div class="wrap"><div class="row"><button class="btn" title="Download with SwiftDL (drag to move)" aria-label="Download video with SwiftDL"><b class="prompt">$</b><span>download</span><i class="cur"></i><svg class="chev" width="10" height="10" viewBox="0 0 10 10"><path d="M2 3.5l3 3 3-3" stroke="#fff" stroke-width="1.4" fill="none" stroke-linecap="round"/></svg><svg class="tick" width="11" height="11" viewBox="0 0 12 12"><path d="M2.4 6.3l2.4 2.4 4.8-5.2" stroke="#fff" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button class="x" title="Hide this button until the page is reloaded" aria-label="Close"><svg width="10" height="10" viewBox="0 0 10 10"><path d="M2 2l6 6M8 2L2 8" stroke="#fff" stroke-width="1.5" stroke-linecap="round"/></svg></button></div><div class="panel"></div></div>`;
     wrap = root.querySelector(".wrap");
     btn = root.querySelector(".btn");
     panel = root.querySelector(".panel");
@@ -199,7 +218,7 @@
   }
   // The button says what is happening itself; "Sent" gets a tick.
   function label(text, done = false) {
-    btn.querySelector("span").textContent = text || "Download video";
+    btn.querySelector("span").textContent = text || "download";
     btn.classList.toggle("done", done);
   }
 
@@ -215,7 +234,8 @@
     while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
     return `${n < 10 && i ? n.toFixed(1) : Math.round(n)} ${u[i]}`;
   };
-  const extOf = (url, mime) => (/\.([a-z0-9]{2,4})(?:$|[?#])/i.exec(new URL(url).pathname) || [])[1]?.toLowerCase() || (mime.split("/")[1] || "").replace(/^x-/, "").slice(0, 4) || "mp4";
+  const MIME_EXT = { "video/quicktime": "mov", "video/x-matroska": "mkv", "video/x-msvideo": "avi", "video/x-flv": "flv", "video/x-ms-wmv": "wmv", "audio/mpeg": "mp3", "audio/x-m4a": "m4a" };
+  const extOf = (url, mime) => (/\.([a-z0-9]{2,4})(?:$|[?#])/i.exec(new URL(url).pathname) || [])[1]?.toLowerCase() || MIME_EXT[mime] || (mime.split("/")[1] || "").replace(/^x-/, "").replace(/[^a-z0-9]/gi, "").slice(0, 4).toLowerCase() || "mp4";
   const title = () => (document.title || "video").replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 120);
 
   function positionOverlay(r) {

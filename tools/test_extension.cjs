@@ -13,7 +13,7 @@ const chrome = {
   runtime: { sendNativeMessage: (...args) => native(...args), onInstalled: event(), onStartup: event(), onMessage: event() },
   tabs: { onCreated: event(), onUpdated: event(), onRemoved: event() },
   downloads: { onDeterminingFilename: event(), onCreated: event(), download: (...args) => download(...args) },
-  webRequest: { onResponseStarted: event() },
+  webRequest: new Proxy({}, { get: event }),
   contextMenus: { onClicked: event() },
   action: { setBadgeBackgroundColor() {}, setBadgeText() {} },
   cookies: { getAll: async () => [] },
@@ -50,5 +50,11 @@ vm.runInContext(fs.readFileSync("extension/background.js", "utf8"), context);
   download = async () => { throw Error("browser failed"); };
   await vm.runInContext('handOver({id:2,url:"https://example.test/file2"})', context);
   assert.equal(store.lastHandoff.status, "failed");
+  // Only a link the user sent by hand skips the app's ignored file types.
+  const sent = [];
+  native = async (_host, message) => { sent.push(message); return { ok: true }; };
+  await vm.runInContext('sendToApp({url:"https://example.test/a.pdf", explicit:true})', context);
+  await vm.runInContext('handOver({id:5,url:"https://example.test/a.pdf"})', context);
+  assert.deepEqual(sent.map((m) => !!m.explicit), [true, false]);
   console.log("Extension connection and fallback checks passed");
 })().catch((e) => { console.error(e); process.exitCode = 1; });

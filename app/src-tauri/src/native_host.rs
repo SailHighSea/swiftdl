@@ -100,6 +100,10 @@ fn send_download(msg: &[u8]) -> io::Result<()> {
 /// download. Network trouble and slow answers are not refusals; the app deals
 /// with those.
 fn refused(v: &Value) -> Option<String> {
+    let settings = saved_settings().unwrap_or_default();
+    if let Some(why) = settings.ignored(v) {
+        return Some(why);
+    }
     let inc: crate::manager::Incoming = serde_json::from_value(v.clone()).ok()?;
     let plain = inc.url.starts_with("http") && !inc.method.as_deref().is_some_and(|m| m.eq_ignore_ascii_case("POST")) && !crate::media::is_media_url(&inc.url) && !crate::torrent::is_torrent(&inc.url, inc.filename.as_deref());
     if !plain {
@@ -111,15 +115,24 @@ fn refused(v: &Value) -> Option<String> {
         tokio::time::timeout(std::time::Duration::from_secs(8), swiftdl_engine::probe(&client, &inc.url, &headers)).await.ok()
     };
     let result = tauri::async_runtime::block_on(probe)?;
-    let err = format!("{:#}", result.err()?);
+    let err = match result {
+        // The server's own name for the file can be the first sign of its type.
+        Ok(file) if v["explicit"].as_bool() != Some(true) => return settings.ignores(&file.filename),
+        Ok(_) => return None,
+        Err(e) => format!("{e:#}"),
+    };
     (err.starts_with("server returned") || err.starts_with("This link opens a web page")).then(|| format!("{err}. The browser keeps this download."))
+}
+
+fn saved_settings() -> Option<crate::settings::Settings> {
+    let raw = std::fs::read(crate::browser::data_dir().join("settings.json")).ok()?;
+    serde_json::from_slice(&raw).ok()
 }
 
 /// Hands a download to the running app through its local API, if that is
 /// switched on. False when it is off, or the app didn't take it.
 fn via_local_api(download: &Value) -> bool {
-    let Ok(raw) = std::fs::read(crate::browser::data_dir().join("settings.json")) else { return false };
-    let Ok(s) = serde_json::from_slice::<crate::settings::Settings>(&raw) else { return false };
+    let Some(s) = saved_settings() else { return false };
     s.api_enabled && !s.api_secret.is_empty() && post_download(s.api_port, &s.api_secret, download)
 }
 

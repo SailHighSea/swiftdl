@@ -243,6 +243,62 @@ pub async fn run(client: &Client, job: Job, progress: Arc<Progress>, note: crate
 
 // ---------- the computer's handler for magnet links and .torrent files ----------
 
+/// Turns SwiftDL's handling of magnet links and .torrent files on or off.
+pub fn set_handlers(on: bool) -> Result<()> {
+    if on { register_handlers() } else { unregister_handlers() }
+}
+
+/// Takes SwiftDL's registration away again, leaving other apps' entries alone.
+/// (macOS has no such step: the app bundle itself declares both.)
+fn unregister_handlers() -> Result<()> {
+    #[cfg(windows)]
+    {
+        use winreg::RegKey;
+        use winreg::enums::{HKEY_CURRENT_USER, KEY_READ, KEY_SET_VALUE};
+        let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+        // Already gone is fine; anything else is reported.
+        let gone = |r: std::io::Result<()>| match r {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        };
+        let value = |key: &str, name: &str| hkcu.open_subkey_with_flags(key, KEY_READ | KEY_SET_VALUE).and_then(|k| k.delete_value(name));
+        let read = |key: &str| hkcu.open_subkey(key).and_then(|k| k.get_value::<String, _>("")).unwrap_or_default();
+
+        gone(hkcu.delete_subkey_all(r"Software\Classes\SwiftDL.Torrent"))?;
+        gone(hkcu.delete_subkey_all(r"Software\SwiftDL\Capabilities"))?;
+        gone(value(r"Software\RegisteredApplications", "SwiftDL"))?;
+        gone(value(r"Software\Classes\.torrent\OpenWithProgids", "SwiftDL.Torrent"))?;
+        if read(r"Software\Classes\.torrent") == "SwiftDL.Torrent" {
+            gone(value(r"Software\Classes\.torrent", ""))?;
+        }
+        if is_our_command(&read(r"Software\Classes\magnet\shell\open\command")) {
+            gone(hkcu.delete_subkey_all(r"Software\Classes\magnet"))?;
+        }
+        notify_shell();
+    }
+    #[cfg(target_os = "linux")]
+    linux::unregister()?;
+    Ok(())
+}
+
+/// Whether a "magnet" open command starts SwiftDL.
+#[cfg(any(windows, test))]
+fn is_our_command(command: &str) -> bool {
+    let program = command.trim().trim_start_matches('"').split('"').next().unwrap_or("");
+    let file = program.rsplit(['\\', '/']).next().unwrap_or("").to_ascii_lowercase();
+    file.starts_with("swiftdl")
+}
+
+#[cfg(windows)]
+fn notify_shell() {
+    #[link(name = "shell32")]
+    unsafe extern "system" {
+        fn SHChangeNotify(event: i32, flags: u32, a: *const std::ffi::c_void, b: *const std::ffi::c_void);
+    }
+    const SHCNE_ASSOCCHANGED: i32 = 0x0800_0000;
+    unsafe { SHChangeNotify(SHCNE_ASSOCCHANGED, 0, std::ptr::null(), std::ptr::null()) };
+}
+
 /// Makes SwiftDL open magnet links and .torrent files. Windows won't let an
 /// app override a choice the user already made for another program; there
 /// SwiftDL is listed in Default apps so it can be picked.
@@ -281,13 +337,7 @@ pub fn register_handlers() -> Result<()> {
         caps.create_subkey("FileAssociations")?.0.set_value(".torrent", &"SwiftDL.Torrent")?;
         caps.create_subkey("URLAssociations")?.0.set_value("magnet", &"magnet")?;
         hkcu.create_subkey(r"Software\RegisteredApplications")?.0.set_value("SwiftDL", &r"Software\SwiftDL\Capabilities")?;
-
-        #[link(name = "shell32")]
-        unsafe extern "system" {
-            fn SHChangeNotify(event: i32, flags: u32, a: *const std::ffi::c_void, b: *const std::ffi::c_void);
-        }
-        const SHCNE_ASSOCCHANGED: i32 = 0x0800_0000;
-        unsafe { SHChangeNotify(SHCNE_ASSOCCHANGED, 0, std::ptr::null(), std::ptr::null()) };
+        notify_shell();
     }
     #[cfg(target_os = "linux")]
     linux::register()?;
@@ -307,14 +357,31 @@ mod linux {
     const ENTRY: &str = "swiftdl-handler.desktop";
     const TYPES: [&str; 2] = ["x-scheme-handler/magnet", "application/x-bittorrent"];
 
-    pub fn register() -> Result<()> {
-        // An AppImage runs from a temporary mount; $APPIMAGE is the file itself.
-        let exe = std::env::var_os("APPIMAGE").map(PathBuf::from).map_or_else(std::env::current_exe, Ok)?;
-        let apps = std::env::var_os("XDG_DATA_HOME")
+    fn applications() -> Result<PathBuf> {
+        Ok(std::env::var_os("XDG_DATA_HOME")
             .map(PathBuf::from)
             .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
             .ok_or_else(|| anyhow::anyhow!("no home folder"))?
-            .join("applications");
+            .join("applications"))
+    }
+
+    /// Without the entry, the desktop falls back to another program.
+    pub fn unregister() -> Result<()> {
+        let apps = applications()?;
+        match std::fs::remove_file(apps.join(ENTRY)) {
+            Ok(()) => {
+                let _ = Command::new("update-desktop-database").arg(&apps).status();
+                Ok(())
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    pub fn register() -> Result<()> {
+        // An AppImage runs from a temporary mount; $APPIMAGE is the file itself.
+        let exe = std::env::var_os("APPIMAGE").map(PathBuf::from).map_or_else(std::env::current_exe, Ok)?;
+        let apps = applications()?;
         std::fs::create_dir_all(&apps)?;
         // Desktop entries quote the program and escape \ and " inside it.
         let exec = exe.to_string_lossy().replace('\\', "\\\\").replace('"', "\\\"");
@@ -380,6 +447,15 @@ pub fn parse_open_arg(args: &[String]) -> Option<crate::manager::Incoming> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_our_own_magnet_command_is_removed() {
+        assert!(is_our_command(r#""D:\Apps\SwiftDL\SwiftDL.exe" --open "%1""#));
+        assert!(is_our_command(r#""C:\x\swiftdl-app.exe" --open "%1""#));
+        assert!(!is_our_command(r#""C:\qBittorrent\qbittorrent.exe" "%1""#));
+        assert!(!is_our_command(r#""C:\swiftdl-old\other.exe" "%1""#));
+        assert!(!is_our_command(""));
+    }
 
     #[test]
     fn recognises_torrents() {

@@ -97,7 +97,7 @@
 :root[data-retro] * { transition: none !important; animation: none !important; backdrop-filter: none !important; }
 :root[data-retro] body { font-size: var(--fs); letter-spacing: 0; font-weight: 400; -webkit-font-smoothing: auto; }
 :root[data-retro] :is(.main, .modal, .btn, .sq-btn, .ghost-btn, .search-btn, .net, .limit, .set-group, .seg, .seg button, .stepper, .stepper button,
-  .cat, .chip, .crumb, .menu, .menu button, .toast, .drop-card, .nav-item, .set-nav button, .pal-item, .ftile, .empty-icon, .big-stats,
+  .chip, .crumb, .menu, .menu button, .toast, .drop-card, .nav-item, .set-nav button, .pal-item, .ftile, .empty-icon, .big-stats,
   .ext-status, .comp-file, .custom input, .guide-note, #root, .mini, .mini i, .ins-bar, .ins-bar i, .cmap, .p-bar, .p-bar i, .lanes .slot, .lanes-empty,
   .win-ctrls button, .w-btn, .switch i, .switch i::after, kbd, code, .step, .t-files, #t-menu, #t-menu button, button.t-pr) { border-radius: var(--rd) !important; }
 
@@ -106,8 +106,8 @@
 :root[data-retro] .header { background: var(--bg); border-bottom: 1px solid var(--border); }
 :root[data-retro] .list { background: var(--panel); margin: 2px; box-shadow: var(--sunken); }
 :root[data-retro] .inspector { background: var(--bg); border-left: 1px solid var(--border); }
-:root[data-retro] .ghead { background: var(--group); backdrop-filter: none; }
 :root[data-retro] .onboard { background: var(--group); }
+:root[data-retro] .thead { border-bottom: 1px solid var(--border); }
 :root[data-retro] .row { border-bottom: 1px solid color-mix(in srgb, var(--border) 25%, transparent); }
 :root[data-retro] .row:hover { background: var(--hover); }
 :root[data-retro] :is(.row.sel, .row.sel.multi, .nav-item.on, .set-nav button.on, .pal-item.on, .menu button:hover:not(:disabled)) { background: var(--sel-bg); color: var(--sel-fg); }
@@ -119,6 +119,7 @@
 :root[data-retro] :is(.btn, .ghost-btn, .sq-btn.bordered, .win-ctrls button, .w-btn, .limit, .seg button, .stepper button) { background: var(--btn-bg); color: var(--text); box-shadow: var(--raised); }
 :root[data-retro] :is(.btn, .ghost-btn, .sq-btn.bordered, .win-ctrls button, .w-btn, .limit, .seg button):hover:not(:disabled) { background: var(--btn-hover); color: var(--text); }
 :root[data-retro] :is(.btn, .ghost-btn, .sq-btn.bordered, .win-ctrls button, .w-btn, .seg button):active:not(:disabled) { box-shadow: var(--sunken); opacity: 1; }
+:root[data-retro] .missing-btn.on { box-shadow: var(--sunken); font-weight: 700; }
 :root[data-retro] .btn.primary { background: var(--primary-bg); color: var(--primary-text); font-weight: 700; }
 :root[data-retro] .btn.danger { background: var(--red); color: #fff; }
 :root[data-retro] :is(.btn, .ghost-btn, .search-btn) { height: 24px; }
@@ -144,7 +145,7 @@
 :root[data-retro] .set-row + .set-row { border-top: 1px solid color-mix(in srgb, var(--border) 40%, transparent); }
 :root[data-retro] .set-nav { background: var(--bg); border-right: 1px solid var(--border); }
 :root[data-retro] :is(.ext-status, .comp-file, .big-stats, .guide-note) { box-shadow: var(--groove); background: none; }
-:root[data-retro] :is(.cat, .chip, .crumb, .r-ext) { background: var(--panel); box-shadow: inset 0 0 0 1px var(--border); }
+:root[data-retro] :is(.chip, .crumb) { background: var(--panel); box-shadow: inset 0 0 0 1px var(--border); }
 :root[data-retro] :is(.mini, .ins-bar, .cmap, .p-bar, .lanes .slot, .lanes-empty, #set-tools-bar .p-bar) { background: var(--track); box-shadow: var(--sunken); }
 :root[data-retro] :is(.mini, .p-bar) { height: 12px; }
 :root[data-retro] .ins-bar { height: 12px; }
@@ -184,7 +185,93 @@
 :root[data-retro] ::-webkit-scrollbar-thumb:hover { background-color: var(--bg); }
 
 /* a few per-theme touches */
-:root[data-theme="system7"] .row.sel .r-ext, :root[data-theme="system7"] .row.sel .cat { background: #000; box-shadow: inset 0 0 0 1px #fff; }
 :root[data-theme="gnome2"] .btn.primary { color: #2e3436; }
 :root[data-theme="gnome2"] :is(.mini i, .ins-bar i, .p-bar i, .cmap .fill) { background-image: linear-gradient(#8fbbe8, transparent 60%); }
 :root[data-theme="platinum"] :is(.mini i, .ins-bar i, .p-bar i) { background-image: linear-gradient(rgba(255, 255, 255, .45), transparent 60%); }
+
+/* Terminal: monospace, square corners, one orange accent. theme.ts keeps
+   data-theme at "light" or "dark" and adds data-term. */
+:root[data-term] {
+  --bg: #f4f1ea; --panel: #fdfcf8; --elev: #fdfcf8; --menu: #fdfcf8; --group: #f7f4ee;
+  --text: #1f1d18; --text-2: #35322b; --muted: #6b665a; --faint: #a9a393;
+  --border: #d9d3c5; --border-2: #c6bfae; --hover: rgba(31, 29, 24, .05); --active: rgba(168, 79, 0, .12);
+  --accent: #a84f00; --accent-2: #a84f00; --accent-soft: rgba(168, 79, 0, .14); --on-accent: #ffffff;
+  --primary-bg: #a84f00; --primary-text: #ffffff; --btn-bg: rgba(31, 29, 24, .06); --btn-hover: rgba(31, 29, 24, .11);
+  --green: #1c6b33; --amber: #7a6200; --red: #b3261e; --track: #e6e0d2; --kbd-bg: rgba(31, 29, 24, .06);
+  --font: "Cascadia Mono", Consolas, "SF Mono", Menlo, "DejaVu Sans Mono", monospace;
+  --font-display: var(--font);
+}
+:root[data-term][data-theme="dark"] {
+  --bg: #101114; --panel: #15171b; --elev: #15171b; --menu: #15171b; --group: #191b20;
+  --text: #e8e9ed; --text-2: #c9ccd3; --muted: #8b909b; --faint: #5c616b;
+  --border: #2c3038; --border-2: #3a3f47; --hover: rgba(255, 255, 255, .04); --active: rgba(255, 138, 31, .16);
+  --accent: #ff8a1f; --accent-2: #ff8a1f; --accent-soft: rgba(255, 138, 31, .18); --on-accent: #101114;
+  --primary-bg: #ff8a1f; --primary-text: #101114; --btn-bg: rgba(255, 255, 255, .07); --btn-hover: rgba(255, 255, 255, .11);
+  --green: #7fd88f; --amber: #e6c14a; --red: #ff6b63; --track: #2c3038; --kbd-bg: rgba(255, 255, 255, .07);
+}
+:root[data-term] * { border-radius: 0 !important; }
+:root[data-term][data-theme] :is(.seg button.on, .nav-item.on) { background: var(--accent); color: var(--on-accent); box-shadow: none; }
+:root[data-term] .nav-item.on * { color: var(--on-accent); }
+:root[data-term] .nav-sec::before { content: "#"; }
+:root[data-term] .brand span::after { content: "_"; color: var(--accent); }
+:root[data-term] .h-name { text-transform: lowercase; }
+:root[data-term] .h-name::before { content: "~/"; color: var(--muted); }
+:root[data-term] .thead { text-transform: uppercase; }
+:root[data-term] .row { border-bottom-style: dashed; }
+/* Segmented bars in the panel and dialogs; the list uses characters (below). */
+:root[data-term] :is(.p-bar, .ins-bar, .segbar) { height: 10px; -webkit-mask: repeating-linear-gradient(90deg, #000 0 6px, transparent 6px 8px); mask: repeating-linear-gradient(90deg, #000 0 6px, transparent 6px 8px); }
+/* Characters in place of the icons, bracketed characters for the buttons. */
+:root[data-term] :is(.ni-icon, .r-type) svg, :root[data-term] .h-icon { display: none; }
+:root[data-term] :is(.ni-icon, .r-type)::after { content: attr(data-glyph); font-size: 13px; line-height: 1; }
+:root[data-term] .ni-icon { width: 2ch; text-align: center; white-space: nowrap; color: var(--muted); }
+:root[data-term] .nav-item.on .ni-icon { color: var(--on-accent); }
+:root[data-term] .r-type { width: 2ch; white-space: nowrap; color: var(--accent); }
+:root[data-term] :is(.r-act button, #btn-add, #btn-pause-all, #btn-resume-all) svg,
+:root[data-term] :is(#btn-pause-all, #btn-resume-all) .lbl { display: none; }
+:root[data-term] .r-act button[data-row="pause"]::after, :root[data-term] #btn-pause-all::after { content: "[||]"; }
+:root[data-term] .r-act button[data-row="resume"]::after, :root[data-term] #btn-resume-all::after { content: "[>]"; }
+:root[data-term] .r-act button[data-row="resume"][title="Retry"]::after { content: "[r]"; }
+:root[data-term] .r-act button[data-row="folder"]::after { content: "[..]"; }
+:root[data-term] .r-act button::after { font-size: 11px; letter-spacing: -.05em; }
+:root[data-term] #btn-add::after { content: "[+]"; color: var(--accent); font-size: 12px; }
+
+.t-prog, .net-spark, .term-prompt { display: none; }
+/* List progress as characters, coloured by state. */
+:root[data-term] .r-prog > :is(.mini, .status, .r-state) { display: none; }
+:root[data-term] .t-prog { display: flex; gap: 8px; color: var(--accent); }
+:root[data-term] .t-bar { font-weight: 400; letter-spacing: -1px; }
+:root[data-term] .t-prog.completed { color: var(--green); }
+:root[data-term] .t-prog:is(.queued, .paused) { color: var(--muted); }
+:root[data-term] .t-prog.error { color: var(--red); }
+@container (max-width: 560px) { :root[data-term] .t-bar { display: none; } }
+/* Network history as characters. */
+:root[data-term] #net-graph { display: none; }
+:root[data-term] .net-spark { display: block; overflow: hidden; white-space: nowrap; color: var(--accent); font-size: 14px; line-height: 1.3; }
+/* The prompt line under the list. */
+:root[data-term] .term-prompt { display: flex; flex: none; align-items: center; gap: 8px; height: 44px; padding: 0 14px; border-top: 1px solid var(--border); }
+:root[data-term] .term-prompt span { color: var(--accent); }
+:root[data-term] .term-prompt input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; caret-color: var(--accent); }
+/* Lower-case names and bracketed header buttons, as in a shell. */
+:root[data-term] :is(.ni-label, .nav-sec, .net-head, .sort-seg button, #btn-search span) { text-transform: lowercase; }
+:root[data-term] #btn-settings .ni-label::before { content: ":"; }
+:root[data-term] #h-count:not(:empty)::before { content: "("; }
+:root[data-term] #h-count:not(:empty)::after { content: ")"; }
+:root[data-term] :is(#btn-clear-done, #btn-details, #btn-missing, #btn-search) svg, :root[data-term] :is(#btn-missing .lbl, #btn-search kbd) { display: none; }
+:root[data-term] #btn-clear-done::after { content: "[x]"; }
+:root[data-term] #btn-details::after { content: "[i]"; }
+:root[data-term] #btn-missing { color: var(--red); gap: 0; }
+:root[data-term] #btn-missing::before { content: "[!"; }
+:root[data-term] #btn-missing::after { content: "]"; }
+:root[data-term] #btn-search::before { content: "/"; color: var(--accent); }
+
+/* The download window's parts, as a live log (Terminal themes only). */
+.plog { font-size: 12px; font-variant-numeric: tabular-nums; }
+.plog-cmd { margin-bottom: 6px; }
+.plog-cmd b { color: var(--accent); }
+.plog .cscroll > div { white-space: pre; line-height: 18px; color: var(--text-2); }
+.plog .cscroll b { font-weight: 400; letter-spacing: -1px; color: var(--accent); }
+.plog .note { color: var(--muted); }
+.plog .done :is(b, .note) { color: var(--green); }
+.plog-map { display: flex; gap: 2px; height: 10px; margin-top: 8px; }
+.plog-map i { flex: 1 1 0; min-width: 2px; background: linear-gradient(90deg, var(--accent) var(--got), var(--track) var(--got)); }
+.plog-map i.done { background: var(--green); }

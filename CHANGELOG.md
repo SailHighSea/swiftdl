@@ -6,7 +6,37 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- The browser extension's video button and quality menu have a terminal look: a "$ download" prompt, square corners
+  and an orange outline.
+- The System theme is now the Terminal look, following your computer's light or dark setting, and is the default. The
+  separate "Terminal" choice is gone. Light, Dark and the other themes stay.
+- In the Terminal look, the download window's details are a live log: a bar, percentage and speed for each part, and
+  a map of where each part sits in the file.
+
 ### Added
+- A Terminal theme with monospace type, square corners, block progress bars, text-character icons, an orange accent
+  and a link prompt under the list. Terminal Light and Terminal Dark hold it to one.
+- Settings has "Row height": Compact, Normal or Comfortable rows in the download list.
+- A new app icon: a white pixel arrow over an orange progress bar on a near-black square. The window, installer and
+  browser extension use it too.
+- The download list is a compact table with Name, Size, Progress, Speed and ETA / Date columns, a file-type icon on
+  each row and a button to pause, resume, retry or show the file in its folder. It replaces the extension and category
+  labels.
+- A Missing button beside the sort choices shows only the downloads whose file has been moved or deleted. The clear
+  button then removes just those from the list. It appears only when something is missing.
+- Merged upstream SwiftDL 0.6.6 and 0.6.7 (see below): update check interval, skipped version, progress and SHA256
+  check on update downloads, Missing file tag, sorting by name, date or size, a plain-GET fallback when a server
+  rejects the range probe, and a yt-dlp update and retry on HTTP 403. Updates still come from this repository, portable
+  copies and dev builds included, and the settings for them stay on the About tab.
+- Settings and the welcome screen have a switch for opening magnet links and .torrent files with SwiftDL (Windows and
+  Linux). Turning it off removes SwiftDL's registration.
+- Settings has "Ignored file types": the browser keeps downloads of those types. Links sent to SwiftDL by hand are still
+  taken (the reloaded extension is needed for that).
+- Releases get their `SHA256SUMS.txt` again: the checksums job was not told which release to read.
+- The download list is one list, newest first, without status headings. The details panel no longer opens when you click a
+  download: a button at the top shows or hides it, and SwiftDL remembers the choice.
+- Merged upstream SwiftDL fixes made after 0.6.5 (#33, #36; see Fixed).
 - Merged upstream SwiftDL 0.5.1 to 0.6.5: AI assistant (MCP) and phone QR connections, video subtitles, SponsorBlock
   and embedded info, editable categories, expired links that continue, named queues, a daily start window, Start over,
   filtering files found on a page, an extension connection check, no browser Save As box beside SwiftDL's window,
@@ -15,6 +45,14 @@ uses [Semantic Versioning](https://semver.org/).
   page is reloaded.
 
 ### Fixed
+- Terminal look: a download of unknown size shows how much has arrived, and a queued one shows its place in line.
+- Updating a portable copy no longer runs the setup program. On Windows it replaces the files in the portable folder
+  and restarts (`data` is left alone); on macOS and Linux it offers the portable download.
+- Extensionless direct media links (such as CDN video URLs with `Content-Type: video/mp4`) now infer their file extension and are sorted into the matching category folder instead of Other (#36).
+- Right-click → "Download with SwiftDL" on a magnet link (or an ftp:// link) now sends the link to SwiftDL instead of flashing an error (#33).
+- Firefox add-on: Android now requires Firefox 142 (where `data_collection_permissions` is supported); desktop stays at 140.
+- Firefox add-on: the file type taken from a server's `Content-Type` is stripped to letters and digits before it is shown, and
+  signing waits up to an hour for Mozilla's approval instead of 15 minutes.
 - The Cancel and Save buttons are shown on the About tab again, so the update
   and debug-log switches there can be saved.
 - Pasting or typing a video-site link (YouTube etc.) in New download no longer
@@ -61,6 +99,24 @@ uses [Semantic Versioning](https://semver.org/).
   "Form (POST) downloads" switch in the extension popup turns this off so the
   browser handles them; the per-site switch already skips a whole site.
 - Show in folder on the download-complete window now closes the window.
+
+## [0.6.7] - 2026-12-19
+
+### Added
+- Downloaded files show a Missing file tag when the file has been moved or deleted from the save location (#39).
+- Sort the download list by name, date or file size and keep the new order after restarting (#40).
+
+### Fixed
+- Fall back to a plain GET when a server rejects the `Range: bytes=0-0` probe (e.g. HTTP 416) and keep Start download usable with unknown size (#38).
+- Automatically update `yt-dlp`, clear its cache, and retry once when a video download hits HTTP 403 Forbidden.
+
+## [0.6.6] - 2026-12-16
+
+### Added
+- Check for updates from Settings, turn automatic checks on or off, choose how often SwiftDL looks, and keep a skipped version (#34).
+
+### Changed
+- Update downloads show progress and are checked against the release's SHA256 digest before the installer runs; a mismatched download is deleted, never started (#34).
 
 ## [0.6.5] - 2026-12-05
 

@@ -51,7 +51,7 @@ Click a download in your browser and SwiftDL takes it from there, with your cook
 
 Everything lands in one place: live speed, every connection, queue, pause and resume.
 
-<p align="center"><img src="docs/assets/app-dark.png" width="1000" alt="SwiftDL main window: downloads grouped by status, with live speed, connections and a detail panel" /></p>
+<p align="center"><img src="docs/assets/app-dark.png" width="1000" alt="SwiftDL main window: the download list, with live speed, connections and a detail panel" /></p>
 
 ## Download
 
@@ -63,6 +63,10 @@ Everything lands in one place: live speed, every connection, queue, pause and re
 | **Windows on ARM** | `SwiftDL_*_windows-arm64-portable.zip` |
 | **macOS** (Apple silicon and Intel) | `SwiftDL_*_macos-universal-portable.zip`, open `SwiftDL.app` (right-click, **Open**, the first time) |
 | **Linux** (needs WebKitGTK 4.1) | `SwiftDL_*_linux-x64-portable.tar.gz`, run `./SwiftDL` |
+
+On Windows, **Install and restart** updates a portable copy in its own folder and leaves `data` alone. On macOS and Linux, download the new portable archive and copy its files over the old ones.
+
+Settings > About checks for updates, sets how often SwiftDL looks and whether it offers dev builds. A skipped version stays quiet until the next one. Before updating itself, SwiftDL checks the download against the SHA256 digest GitHub publishes with it.
 
 **Installers** come with tagged releases: Windows `.exe` or `.msi` (per user, no admin rights needed), macOS `.dmg`, and Linux `.AppImage`, `.deb` or `.rpm`.
 
@@ -92,7 +96,7 @@ When your browser hands over a file, a small window asks where to save it. Press
 
 </td>
 <td width="50%" valign="top">
-<img src="docs/assets/window-progress.png" alt="Download window with live progress and the per-connection view" />
+<img src="docs/assets/window-progress.png" alt="Download window with live progress and a live log of each part" />
 </td>
 </tr>
 <tr>
@@ -175,7 +179,9 @@ SwiftDL checks the file before downloading: its real name, size, type and whethe
 - **Lives in the tray** and starts with your computer. Close the window and downloads keep going.
 - **Progress on the taskbar button.**
 - **Tidy by default.** Files are sorted into Video, Music, Programs, Compressed and Documents folders.
-- **Light and dark,** an interface size setting from 90 to 150%, and classic themes (Flat 98, Win98, Mac System 7, Mac Platinum, Linux CDE and Linux GNOME 2).
+- **Find what went missing.** Finished downloads whose file was moved or deleted are tagged, and the Missing button shows only those.
+- **Rows as tall as you like.** Compact, Normal or Comfortable, in Settings.
+- **A terminal look** that follows your computer's light or dark setting, an interface size from 90 to 150%, and a few other themes in Settings.
 
 </td>
 </tr>
@@ -189,26 +195,11 @@ SwiftDL checks the file before downloading: its real name, size, type and whethe
 
 Open a magnet link or .torrent file and SwiftDL lists everything inside as a folder tree. Tick whole folders or single files, and give each a priority from Ultra High to Ultra Low, or Off to skip it. Higher-priority files download first; the rest start as soon as those finish.
 
+On Windows and Linux you can stop SwiftDL opening magnet links and .torrent files: turn off **Magnet links and .torrent files** on the welcome screen or in Settings.
+
+To leave some file types to the browser, list them under **Settings → Ignored file types** (like `pdf, jpg`). A link you send to SwiftDL yourself is still downloaded.
+
 <p align="center"><img src="docs/assets/window-torrent.png" width="620" alt="Torrent window: a folder tree with sizes and a priority for each file" /></p>
-
-### Classic themes
-
-Prefer a different look? Settings has six classic themes next to Light and Dark. The layout stays the same; only the colours, borders, fonts and corners change.
-
-<table>
-<tr>
-<td align="center" width="50%"><img src="docs/assets/theme-win98.png" alt="Win98 theme" /><br><sub>Win98</sub></td>
-<td align="center" width="50%"><img src="docs/assets/theme-flat98.png" alt="Flat 98 theme" /><br><sub>Flat 98</sub></td>
-</tr>
-<tr>
-<td align="center"><img src="docs/assets/theme-platinum.png" alt="Mac Platinum theme" /><br><sub>Mac Platinum</sub></td>
-<td align="center"><img src="docs/assets/theme-system7.png" alt="Mac System 7 theme" /><br><sub>Mac System 7</sub></td>
-</tr>
-<tr>
-<td align="center"><img src="docs/assets/theme-gnome2.png" alt="Linux GNOME 2 theme" /><br><sub>Linux GNOME 2</sub></td>
-<td align="center"><img src="docs/assets/theme-cde.png" alt="Linux CDE theme" /><br><sub>Linux CDE</sub></td>
-</tr>
-</table>
 
 ## How it works
 

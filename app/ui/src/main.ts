@@ -5,7 +5,7 @@ import "./styles.css";
 import "./themes.css";
 import { invoke, listen, currentWindow, $ } from "./api";
 import type { Item, Settings, IntegrationStatus, BrowserStatus, Incoming, ProbeInfo, Header, Status, Commands, UpdateInfo, PhoneLink } from "./api";
-import { icon, CATS, catOf, parts, bytes, speed, dur, when, esc, host, segBar, defaultCategories, isAbsolute } from "./util";
+import { icon, CATS, catOf, catDir, parts, bytes, speed, dur, when, esc, host, segBar, defaultCategories, isAbsolute, isMissing, rowAction, typeGlyph, textBar, textSpark, termState } from "./util";
 import type { Category } from "./util";
 
 const appWindow = currentWindow();
@@ -45,7 +45,6 @@ const eta = (it: Item) => (it.speed > 0 && it.size ? (it.size - it.downloaded) /
 // Place in the waiting line (1 = next).
 const queuePos = (it: Item) => state.items.filter((i) => i.status === "queued").findIndex((i) => i.id === it.id) + 1;
 const isActive = (it: Item) => it.status === "downloading" || it.status === "queued";
-const ext = (name: string) => (/\.([a-z0-9]{1,5})$/i.exec(name || "") || [])[1]?.toUpperCase() || "";
 const STATUS: Record<Status, string> = { downloading: "Downloading", queued: "Queued", paused: "Paused", completed: "Completed", error: "Failed" };
 
 // ---------- state ----------
@@ -57,12 +56,16 @@ interface State {
   toolUpdates: { name: string; current: string; latest: string }[];
   items: Item[]; settings: Settings | null; view: string; search: string; selected: number | null; sel: Set<number>; anchor: number | null; pending: Incoming[];
   speedHist: Map<number, number[]>; totalHist: number[]; typesOpen: boolean; integration: IntegrationStatus | null;
+  missingOnly: boolean;
 }
 const state: State = {
   version: "", tag: "", repo: "",
   toolUpdates: [], items: [], settings: null, view: "all", search: "", selected: null, sel: new Set(), anchor: null, pending: [],
-  speedHist: new Map(), totalHist: [], typesOpen: true, integration: null,
+  speedHist: new Map(), totalHist: [], typesOpen: true, integration: null, missingOnly: false,
 };
+const missingIds = new Set<number>();
+let missingFetchTimer: number | null = null;
+
 const settings = (): Settings => state.settings as Settings;
 interface View { name: string; icon: string; test: (i: Item) => boolean }
 const VIEWS: Record<string, View> = {
@@ -71,28 +74,50 @@ const VIEWS: Record<string, View> = {
   completed: { name: "Completed", icon: "doneCircle", test: (i) => i.status === "completed" },
   failed: { name: "Failed", icon: "alert", test: (i) => i.status === "error" },
 };
+// Downloads just added must be in the view being looked at.
+function showNewDownloads() {
+  if (state.view !== "all" && state.view !== "active") state.view = "all";
+}
 const byId = (id: number | null) => state.items.find((i) => i.id === id);
-function visible() {
+// What the current view and search show, before the Missing filter.
+function inView() {
   const v = VIEWS[state.view];
   const q = state.search.trim().toLowerCase();
   return state.items.filter((it) => (v ? v.test(it) : it.category === state.view) &&
     (!q || it.filename.toLowerCase().includes(q) || it.url.toLowerCase().includes(q)));
 }
-const GROUPS: [Status, string][] = [
-  ["downloading", "Downloading"], ["queued", "Queued"], ["paused", "Paused"], ["error", "Failed"], ["completed", "Completed"],
-];
-function grouped(list: Item[]) {
-  return GROUPS.map(([s, title]) => {
-    const items = list.filter((i) => i.status === s);
-    // Waiting downloads are listed in the order they will start.
-    const queue = new Map(state.items.map((i, n) => [i.id, n]));
-    items.sort(s === "completed" ? (a, b) => (b.completedAt || 0) - (a.completedAt || 0)
-      : s === "queued" ? (a, b) => (queue.get(a.id) || 0) - (queue.get(b.id) || 0)
-      : (a, b) => b.addedAt - a.addedAt);
-    return { s, title, items };
-  }).filter((g) => g.items.length);
+const visible = () => (state.missingOnly ? inView().filter((i) => isMissing(i, missingIds)) : inView());
+// One flat list: a row keeps its place as its status changes. Sorted by the
+// header's choice; by date is newest added first.
+function sorted(list: Item[]) {
+  const by = settings()?.listSortBy || "date";
+  return [...list].sort((a, b) =>
+    (by === "name" ? a.filename.localeCompare(b.filename, undefined, { sensitivity: "base" })
+      : by === "size" ? (b.size ?? -1) - (a.size ?? -1) : 0)
+    || b.addedAt - a.addedAt || a.id - b.id);
 }
-const orderIds = () => grouped(visible()).flatMap((g) => g.items.map((i) => i.id));
+const orderIds = () => sorted(visible()).map((i) => i.id);
+
+function scheduleRefreshMissing() {
+  if (missingFetchTimer != null) window.clearTimeout(missingFetchTimer);
+  missingFetchTimer = window.setTimeout(() => { void refreshMissing(); }, 200);
+}
+
+async function refreshMissing() {
+  try {
+    // Every finished download, not just the ones on screen: the Missing filter
+    // needs to know about them all.
+    const ids = state.items.filter((i) => i.status === "completed").map((i) => i.id);
+    const existing = new Set(ids.length ? await invoke("check_files_exists", { ids }) : []);
+    const gone = ids.filter((id) => !existing.has(id));
+    if (gone.length === missingIds.size && gone.every((id) => missingIds.has(id))) return;
+    missingIds.clear();
+    for (const id of gone) missingIds.add(id);
+    render();
+  } catch {
+    // silent drop
+  }
+}
 
 // ---------- charts ----------
 function areaChart(canvas: HTMLCanvasElement, data: number[], { grid = false, fill = true } = {}) {
@@ -148,7 +173,7 @@ function renderNav() {
   const count = (fn: (i: Item) => boolean) => state.items.filter(fn).length;
   const live = state.items.some((i) => i.status === "downloading");
   const item = (view: string, label: string, ic: string, n: number, extra = "") =>
-    `<button class="nav-item ${state.view === view ? "on" : ""}" data-view="${view}"><span class="ni-icon">${ic}</span><span class="ni-label">${label}</span>${extra}<span class="ni-count">${n || ""}</span></button>`;
+    `<button class="nav-item ${state.view === view ? "on" : ""}" data-view="${view}"><span class="ni-icon" data-glyph="${esc(typeGlyph(view))}">${ic}</span><span class="ni-label">${label}</span>${extra}<span class="ni-count">${n || ""}</span></button>`;
   let html = item("all", "All downloads", icon("inbox"), state.items.length) +
     item("active", "In progress", icon("arrowDown"), count(VIEWS.active.test), live ? '<span class="ni-live"></span>' : "") +
     item("completed", "Completed", icon("doneCircle"), count(VIEWS.completed.test));
@@ -170,6 +195,7 @@ function renderNav() {
   $("limit-btn").textContent = lim ? `≤ ${bytes(lim * 1024)}/s` : "No limit";
   $("limit-btn").classList.toggle("on", !!lim);
   areaChart($("net-graph"), state.totalHist);
+  $("net-spark").textContent = textSpark(state.totalHist);
 }
 
 // ---------- header ----------
@@ -181,64 +207,75 @@ function renderHeader(list: Item[]) {
   $("btn-clear-done").hidden = !list.some((i) => i.status === "completed");
   $("btn-pause-all").hidden = !list.some(isActive);
   $("btn-resume-all").hidden = !list.some((i) => i.status === "paused" || i.status === "error");
+  const gone = inView().filter((i) => isMissing(i, missingIds)).length;
+  const mb = $("btn-missing");
+  mb.hidden = !gone && !state.missingOnly;
+  mb.classList.toggle("on", state.missingOnly);
+  mb.setAttribute("aria-pressed", String(state.missingOnly));
+  mb.title = state.missingOnly ? "Show all downloads" : "Show only downloads whose file is missing";
+  $("missing-count").textContent = String(gone);
+  $("btn-clear-done").title = state.missingOnly ? "Remove missing files from the list" : "Clear completed downloads";
+  const sortEl = document.getElementById("sort-list") as HTMLElement | null;
+  if (sortEl) {
+    const cur = settings()?.listSortBy || "date";
+    for (const b of sortEl.querySelectorAll<HTMLButtonElement>("[data-v]")) {
+      const on = b.dataset.v === cur;
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-pressed", String(on));
+    }
+  }
 }
 
 // ---------- list ----------
 interface RowEl extends HTMLDivElement { _c: HTMLElement[]; _k: string[] }
-const rowEls = new Map<number, RowEl>(), headEls = new Map<string, HTMLDivElement>();
+const rowEls = new Map<number, RowEl>();
 function makeRow(id: number): RowEl {
   const el = document.createElement("div") as RowEl;
   el.className = "row"; el.dataset.id = String(id);
-  el.innerHTML = `<span class="r-status"></span><div class="r-main"></div><div class="r-meta"></div>`;
+  el.innerHTML = `<div class="r-main"></div><span class="r-size"></span><span class="r-prog"></span><span class="r-speed"></span><span class="r-eta"></span><span class="r-act"></span>`;
   el._c = [...el.children] as HTMLElement[]; el._k = [];
   return el;
 }
 function set(el: RowEl, i: number, html: string) { if (el._k[i] !== html) { el._k[i] = html; el._c[i].innerHTML = html; } }
-function meta(it: Item) {
-  const p = Math.floor(pct(it));
-  const mini = (cls: string) => `<span class="mini ${cls}"><i style="width:${pct(it)}%"></i></span><span class="pct">${it.size ? p + "%" : ""}</span>`;
-  switch (it.status) {
-    case "downloading":
-      return `${mini("")}<span class="m-size">${bytes(it.downloaded)} / ${bytes(it.size)}</span><span class="m-speed">${it.speed > 0 ? speed(it.speed) : "Connecting…"}</span><span class="m-eta">${dur(eta(it))}</span>`;
-    case "queued": return `${mini("queued")}<span class="m-size">${it.size ? bytes(it.size) : "—"}</span><span class="m-speed" style="color:var(--muted);font-weight:500">Queued · #${queuePos(it)}</span><span class="m-eta"></span>`;
-    case "paused": return `${mini("paused")}<span class="m-size">${bytes(it.downloaded)} / ${bytes(it.size)}</span><span class="m-speed" style="color:var(--amber);font-weight:500">Paused</span><span class="m-eta"></span>`;
-    case "error": return `<span class="m-size">${bytes(it.size)}</span><span class="m-when">${when(it.addedAt)}</span>`;
-    default: return `<span class="cat"><i style="background:${cat(it).color}"></i>${esc(it.category)}</span><span class="m-size">${bytes(it.size)}</span><span class="m-when">${when(it.completedAt)}</span>`;
-  }
+function progress(it: Item) {
+  const known = it.size ? `${Math.floor(pct(it))}%` : bytes(it.downloaded);
+  const pos = it.status === "queued" ? queuePos(it) : 0;
+  const label = it.status === "downloading" ? known : pos ? `Queued #${pos}` : it.status === "completed" ? "Done" : STATUS[it.status];
+  const cls = it.status === "completed" ? "done" : it.status === "downloading" ? "" : it.status;
+  return `<span class="mini ${cls}"><i style="width:${pct(it)}%"></i></span>${statusIcon(it)}<span class="r-state">${label}</span><span class="t-prog ${it.status}"><b class="t-bar" aria-hidden="true">${textBar(pct(it))}</b><span>${termState(it.status, known, pos)}</span></span>`;
 }
 function updateRow(el: RowEl, it: Item) {
   el.classList.toggle("sel", state.sel.has(it.id));
   el.classList.toggle("multi", state.sel.size > 1 && state.sel.has(it.id));
-  set(el, 0, statusIcon(it));
-  const e = ext(it.filename);
-  set(el, 1, `<span class="r-name" title="${esc(it.filename)}">${esc(it.filename.replace(/\.[^.]+$/, "") || it.filename)}</span>${e ? `<span class="r-ext">${e}</span>` : ""}${it.status === "error" ? `<span class="r-err">${esc(it.error || "Failed")}</span>` : ""}`);
-  set(el, 2, meta(it));
+  const running = it.status === "downloading";
+  set(el, 0, `<span class="r-type" data-glyph="${esc(typeGlyph(it.category))}" style="--c:${cat(it).color}" title="${esc(it.category)}">${icon(cat(it).icon)}</span><span class="r-name" title="${esc(it.filename)}">${esc(it.filename)}</span>${isMissing(it, missingIds) ? `<span class="r-missing">Missing file</span>` : ""}${it.status === "error" ? `<span class="r-err" title="${esc(it.error || "Failed")}">${esc(it.error || "Failed")}</span>` : ""}`);
+  set(el, 1, bytes(it.size));
+  el._c[1].title = it.size && it.status !== "completed" ? `${bytes(it.downloaded)} of ${bytes(it.size)}` : "";
+  set(el, 2, progress(it));
+  set(el, 3, running ? (it.speed > 0 ? speed(it.speed) : "Connecting…") : "");
+  set(el, 4, running ? dur(eta(it)) : it.status === "completed" ? when(it.completedAt) : it.status === "error" ? when(it.addedAt) : "");
+  const [act, ic, label] = rowAction(it.status);
+  set(el, 5, `<button type="button" class="sq-btn" tabindex="-1" data-row="${act}" title="${label}" aria-label="${label}">${icon(ic)}</button>`);
 }
 function renderList() {
   const list = visible();
   const nodes = [];
-  for (const g of grouped(list)) {
-    let h = headEls.get(g.s);
-    if (!h) { h = document.createElement("div"); h.className = "ghead"; headEls.set(g.s, h); }
-    const right = g.s === "downloading" ? speed(g.items.reduce((s, i) => s + (i.speed || 0), 0)) : g.s === "completed" ? bytes(g.items.reduce((s, i) => s + (i.size || 0), 0)) : "";
-    const html = `${statusIcon({ status: g.s, size: 4, downloaded: 3 })}<span>${g.title}</span><span class="gc">${g.items.length}</span><span class="gr">${right}</span>`;
-    if (h.innerHTML !== html) h.innerHTML = html;
-    nodes.push(h);
-    for (const it of g.items) {
-      let el = rowEls.get(it.id);
-      if (!el) { el = makeRow(it.id); rowEls.set(it.id, el); }
-      updateRow(el, it);
-      nodes.push(el);
-    }
+  for (const it of sorted(list)) {
+    let el = rowEls.get(it.id);
+    if (!el) { el = makeRow(it.id); rowEls.set(it.id, el); }
+    updateRow(el, it);
+    nodes.push(el);
   }
   for (const id of rowEls.keys()) if (!byId(id)) rowEls.delete(id);
   const root = $("rows");
   if (root.children.length !== nodes.length || nodes.some((n, i) => root.children[i] !== n)) root.replaceChildren(...nodes);
 
   $("empty").hidden = list.length > 0;
+  $("thead").hidden = !list.length;
+  scheduleRefreshMissing();
   if (!list.length) {
     const q = state.search.trim();
-    $("empty-title").textContent = q ? "No results" : state.items.length ? "Nothing here" : "No downloads yet";
+    $("empty-title").textContent = q ? "No results" : state.missingOnly ? "No missing files here" : state.items.length ? "Nothing here" : "No downloads yet";
     $("empty-text").textContent = q ? `No downloads match “${q}”.` : state.items.length ? "Downloads in this view will show up here." : "Paste a link, drop one onto this window, or start a download in your browser.";
     $("empty-actions").hidden = !!q || state.items.length > 0;
   }
@@ -247,17 +284,34 @@ function renderList() {
 
 // ---------- inspector ----------
 let insKey: string | null = null;
+// The details panel opens only from its button, and stays as the user left it.
+const DETAILS_KEY = "swiftdl.details";
+let showDetails = false;
+try { showDetails = localStorage.getItem(DETAILS_KEY) === "1"; } catch {}
+function setDetails(on: boolean) {
+  showDetails = on;
+  try { localStorage.setItem(DETAILS_KEY, on ? "1" : "0"); } catch {}
+  render();
+}
 function renderInspector() {
   const panel = $("inspector");
+  const btn = $("btn-details");
+  btn.classList.toggle("on", showDetails);
+  btn.setAttribute("aria-pressed", String(showDetails));
+  btn.title = showDetails ? "Hide details" : "Show details";
   const it = byId(state.selected);
-  if (!it) { panel.hidden = true; insKey = null; return; }
-  panel.hidden = false;
+  panel.hidden = !showDetails;
+  if (!showDetails || !it) {
+    insKey = null;
+    if (showDetails) panel.innerHTML = `<div class="ins-none">Select one download to see its details.</div>`;
+    return;
+  }
   const key = `${it.id}:${it.status}`;
   const dl = it.status === "downloading";
   if (insKey !== key) {
     insKey = key;
     panel.innerHTML = `<div class="ins-scroll">
-        <div class="ins-top"><span class="ins-glyph">${icon(cat(it).icon)}</span><div class="ins-head"><div class="ins-title">${esc(it.filename)}</div><div class="ins-meta" id="ins-chips"></div></div><button class="sq-btn" data-ins="close" title="Close (Esc)">${icon("x")}</button></div>
+        <div class="ins-top"><span class="ins-glyph">${icon(cat(it).icon)}</span><div class="ins-head"><div class="ins-title">${esc(it.filename)}</div><div class="ins-meta" id="ins-chips"></div></div><button class="sq-btn" data-ins="close" title="Hide details">${icon("x")}</button></div>
         <div class="ins-sec"><div class="ins-sec-head">Progress<span id="ins-pct"></span></div><div class="segbar" id="ins-bar"></div><dl class="props" id="ins-stats"></dl></div>
         <div class="ins-sec" id="ins-graph-sec"><div class="ins-sec-head">Speed<span id="ins-peak"></span></div><canvas id="ins-graph"></canvas></div>
         <div class="ins-sec"><div class="ins-sec-head">Details</div><dl class="props" id="ins-props"></dl></div>
@@ -420,6 +474,8 @@ function render() {
   for (const id of state.sel) if (!byId(id)) state.sel.delete(id);
   if (state.anchor != null && !byId(state.anchor)) state.anchor = null;
   state.selected = state.sel.size === 1 ? [...state.sel][0] : null;
+  // Nothing missing any more (removed, or the files are back): drop the filter.
+  if (state.missingOnly && !state.items.some((i) => isMissing(i, missingIds))) state.missingOnly = false;
   const list = renderList();
   renderNav();
   renderHeader(list);
@@ -481,8 +537,8 @@ const selectedItems = () => [...state.sel].map(byId).filter((i): i is Item => !!
 function act(name: string, it: Item | null | undefined, anchor?: HTMLElement) {
   if (!it) return;
   switch (name) {
-    case "open": return void call("open_file", { id: it.id });
-    case "folder": return void call("open_folder", { id: it.id });
+    case "open": return void call("open_file", { id: it.id }).catch(() => { void refreshMissing(); });
+    case "folder": return void call("open_folder", { id: it.id }).catch(() => { void refreshMissing(); });
     case "pause": return pause([it.id]);
     case "resume": return resume([it.id]);
     case "browser": return void call("open_in_browser", { url: it.url });
@@ -493,6 +549,8 @@ function act(name: string, it: Item | null | undefined, anchor?: HTMLElement) {
   }
 }
 function select(id: number | null, scroll = true) {
+  // Jumping to a download the filter hides (from the palette) shows everything again.
+  if (id != null && !isMissing(byId(id) ?? { id, status: "" }, missingIds)) state.missingOnly = false;
   state.sel = id == null ? new Set() : new Set([id]);
   state.anchor = id;
   state.selected = id;
@@ -601,6 +659,9 @@ document.addEventListener("contextmenu", (e) => { if (!target(e).closest<HTMLEle
 $("rows").addEventListener("mousedown", (e) => {
   const r = target(e).closest<HTMLElement>(".row"), it = r ? byId(Number(r.dataset.id)) : undefined;
   if (!r || !it) return;
+  // The row's own button acts on that row only: no selecting, and no focus
+  // left behind for Space to press again.
+  if (e.button === 0 && target(e).closest(".r-act")) { e.preventDefault(); return; }
   if (e.button === 2 && state.sel.has(it.id)) return; // right-click keeps the selection
   if (e.button !== 0 && e.button !== 2) return;
   if (e.detail === 2 && e.button === 0) { if (it.status === "completed") act("open", it); else toggle(it); return; }
@@ -611,6 +672,8 @@ $("rows").addEventListener("mousedown", (e) => {
 // A plain click inside a multi-selection narrows it to that row.
 $("rows").addEventListener("click", (e) => {
   const r = target(e).closest<HTMLElement>(".row");
+  const button = target(e).closest<HTMLElement>("[data-row]");
+  if (r && button) return void act(button.dataset.row!, byId(Number(r.dataset.id)));
   if (r && !e.shiftKey && !e.ctrlKey && !e.metaKey && state.sel.size > 1) select(Number(r.dataset.id), false);
 });
 $("rows").addEventListener("contextmenu", (e) => {
@@ -621,7 +684,7 @@ $("rows").addEventListener("contextmenu", (e) => {
   if (!state.sel.has(it.id)) select(it.id, false);
   itemMenu(it, e.clientX, e.clientY);
 });
-$("list").addEventListener("mousedown", (e) => { if (!target(e).closest<HTMLElement>(".row") && !target(e).closest<HTMLElement>(".ghead") && !target(e).closest<HTMLElement>(".empty") && state.sel.size) clearSel(); });
+$("list").addEventListener("mousedown", (e) => { if (!target(e).closest<HTMLElement>(".row") && !target(e).closest<HTMLElement>(".empty") && state.sel.size) clearSel(); });
 $("inspector").addEventListener("change", async (e) => {
   const input = target(e) as HTMLSelectElement;
   const it = byId(state.selected);
@@ -632,7 +695,7 @@ $("inspector").addEventListener("change", async (e) => {
 $("inspector").addEventListener("click", (e) => {
   const b = target(e).closest<HTMLElement>("[data-ins]");
   if (!b) return;
-  if (b.dataset.ins === "close") { clearSel(); return; }
+  if (b.dataset.ins === "close") { setDetails(false); return; }
   act(b.dataset.ins!, byId(state.selected), b);
 });
 $("nav").addEventListener("click", (e) => {
@@ -642,10 +705,24 @@ $("nav").addEventListener("click", (e) => {
 });
 $("btn-clear-done").onclick = () => {
   const done = visible().filter((i) => i.status === "completed");
-  askDelete(done, `Clear ${done.length === 1 ? "this completed download" : `${done.length} completed downloads`}?`);
+  const kind = state.missingOnly ? "missing" : "completed";
+  askDelete(done, `Clear ${done.length === 1 ? `this ${kind} download` : `${done.length} ${kind} downloads`}?`);
 };
+$("btn-missing").onclick = () => {
+  state.missingOnly = !state.missingOnly;
+  clearSel(); // a hidden row must not stay selected, or Delete would remove it
+};
+$("btn-details").onclick = () => setDetails(!showDetails);
 $("btn-pause-all").onclick = () => pause(visible().filter(isActive).map((i) => i.id));
 $("btn-resume-all").onclick = () => resume(visible().filter((i: Item) => i.status === "paused" || i.status === "error").map((i) => i.id));
+document.getElementById("sort-list")?.addEventListener("click", (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLButtonElement>("[data-v]");
+  if (!b?.dataset.v) return;
+  const v = b.dataset.v as Settings["listSortBy"];
+  if (!["date","name","size"].includes(v as string)) return;
+  if (settings().listSortBy === v) return;
+  void saveSettings({ ...settings(), listSortBy: v });
+});
 $("btn-add").onclick = $("empty-add").onclick = () => openComposer();
 $("btn-palette").onclick = $("btn-search").onclick = () => openPalette();
 $("btn-settings").onclick = () => openSettings();
@@ -698,6 +775,14 @@ document.addEventListener("paste", (e) => {
   if (document.querySelector("dialog[open]") || target(e).closest?.("input, textarea, select")) return;
   const url = firstUrl(e.clipboardData?.getData("text"));
   if (url) openComposer({ url });
+});
+// The Terminal theme's prompt line: a link, then Enter.
+$("term-prompt").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const text = $("term-input").value.trim();
+  if (!text) return;
+  $("term-input").value = "";
+  openComposer({ url: firstUrl(text) || text });
 });
 let drag = 0;
 document.addEventListener("dragenter", (e) => { if ([...(e.dataTransfer?.types || [])].some((t) => t === "text/uri-list" || t === "text/plain")) { drag++; $("drop").hidden = false; } });
@@ -843,7 +928,7 @@ async function probe() {
     try {
       const [name, n] = await invoke("add_metalink", { url });
       $("dlg-add").close();
-      if (state.view !== "all" && state.view !== "active") state.view = "all";
+      showNewDownloads();
       toast(`Downloading ${esc(name)} from ${n} address${n === 1 ? "" : "es"}`, "dl");
     } catch (e) { setState("error", `Couldn't read that Metalink: ${e}`); }
     return;
@@ -860,12 +945,16 @@ async function probe() {
   try {
     const info = await invoke("probe_url", { url, headers: add.headers });
     if (seq !== add.seq) return;
-    add.info = info;
-    if (!add.dirTouched) add.dir = info.dir;
+    const suggested = /\.[a-z0-9]{2,5}$/i.test(add.suggest) ? add.suggest.split(/[\\/]/).pop()! : "";
+    const name = suggested || info.filename;
+    const category = suggested ? catOf(name, settings().categories) : info.category;
+    const resolved = suggested ? { ...info, filename: name, category, dir: catDir(settings(), category) } : info;
+    add.info = resolved;
+    if (!add.dirTouched) add.dir = resolved.dir;
     // A name from the extension (e.g. the video page's title) beats a
     // generic server name like "videoplayback".
-    $("add-filename").value = /\.[a-z0-9]{2,5}$/i.test(add.suggest) ? add.suggest : info.filename;
-    $("add-tile").innerHTML = ftile(info);
+    $("add-filename").value = name;
+    $("add-tile").innerHTML = ftile(resolved);
     $("add-sub").textContent = host(url);
     $("add-file").hidden = false;
     renderChips();
@@ -910,7 +999,7 @@ $("pl-go").onclick = async () => {
   const entries = pl.items.filter((e) => pl.picked.has(e.url)).map((e) => ({ url: e.url, title: e.title }));
   const n = await invoke("add_playlist", { entries, mode: pl.mode }).catch(() => 0);
   $("dlg-playlist").close();
-  if (state.view !== "all" && state.view !== "active") state.view = "all";
+  showNewDownloads();
   toast(`Adding ${n} download${n === 1 ? "" : "s"}`, "dl");
 };
 
@@ -968,7 +1057,7 @@ $("grab-all").onclick = () => { const list = grabVisible(); const all = list.eve
 $("grab-go").onclick = async () => {
   const n = await invoke("add_links", { text: [...grab.picked].join("\n") }).catch(() => 0);
   $("dlg-grab").close();
-  if (state.view !== "all" && state.view !== "active") state.view = "all";
+  showNewDownloads();
   toast(`Adding ${n} download${n === 1 ? "" : "s"}`, "dl");
 };
 
@@ -980,7 +1069,7 @@ $("add-url").addEventListener("paste", async (e) => {
   const n = await invoke("add_links", { text }).catch(() => 0);
   if (!n) return toast("No links found in what you pasted", "err");
   $("dlg-add").close();
-  if (state.view !== "all" && state.view !== "active") state.view = "all";
+  showNewDownloads();
   toast(`Adding ${n} download${n === 1 ? "" : "s"}`, "dl");
 });
 $("add-url").addEventListener("input", () => { clearTimeout(add.timer); add.timer = window.setTimeout(probe, 400); });
@@ -1000,7 +1089,7 @@ async function submitAdd(start: boolean) {
   if (!filename) return;
   const id = await call("add_download", { req: { url: $("add-url").value.trim(), filename, dir: add.dir || settings().downloadDir, headers: add.headers, start } });
   $("dlg-add").close();
-  if (state.view !== "all" && state.view !== "active") state.view = "all";
+  showNewDownloads();
   select(id);
   toast(start ? `Downloading ${esc(filename)}` : `${esc(filename)} added for later`, start ? "dl" : "ok");
 }
@@ -1033,6 +1122,11 @@ $("set-api").addEventListener("change", () => {
   }
 });
 $("set-api-port").addEventListener("input", apiHint);
+// Picking a row height previews it at once; Cancel puts the saved one back.
+let setRows = "normal";
+const applyRows = (v: string | undefined) => { $("list").dataset.rows = v || "normal"; };
+function renderRows() { $("set-rows").querySelectorAll<HTMLElement>("[data-v]").forEach((b) => b.classList.toggle("on", b.dataset.v === setRows)); }
+$("set-rows").addEventListener("click", (e) => { const b = target(e).closest<HTMLElement>("[data-v]"); if (b) { setRows = b.dataset.v!; renderRows(); applyRows(setRows); } });
 function renderScale() { $("set-scale").querySelectorAll<HTMLElement>("[data-v]").forEach((b) => b.classList.toggle("on", Number(b.dataset.v) === setScale)); }
 $("set-scale").addEventListener("click", (e) => { const b = target(e).closest<HTMLElement>("[data-v]"); if (b) { setScale = Number(b.dataset.v); renderScale(); applyScale(setScale); } });
 function renderDebridProvider() { $("set-debrid-provider").querySelectorAll<HTMLElement>("[data-v]").forEach((b) => b.classList.toggle("on", b.dataset.v === setDebridProvider)); }
@@ -1042,6 +1136,18 @@ function renderWhenDone() {
   $("set-whendone").querySelectorAll<HTMLElement>("[data-v]").forEach((b) => b.classList.toggle("on", b.dataset.v === setWhenDone));
 }
 $("set-whendone").addEventListener("click", (e) => { const b = target(e).closest<HTMLElement>("[data-v]"); if (b) { setWhenDone = b.dataset.v!; renderWhenDone(); } });
+// The update check interval, staged in the form until Save.
+let setUpdateInterval = 12;
+function renderUpdateInterval() {
+  const on = $("set-autoupdate").checked;
+  $("set-update-interval").querySelectorAll<HTMLButtonElement>("[data-v]").forEach((b) => {
+    b.classList.toggle("on", Number(b.dataset.v) === setUpdateInterval);
+    b.disabled = !on;
+  });
+}
+$("set-update-interval").addEventListener("click", (e) => { const b = target(e).closest<HTMLElement>("[data-v]"); if (b) { setUpdateInterval = Number(b.dataset.v); renderUpdateInterval(); } });
+$("set-autoupdate").addEventListener("change", renderUpdateInterval);
+$("set-devchannel").addEventListener("change", () => { update = null; renderUpdate(); setUpdateStatus(`You have ${state.tag}`); });
 // "Start at 02:00" means the next 02:00: tonight, or tomorrow if it has passed.
 function nextTime(hhmm: string): number {
   const [h, m] = hhmm.split(":").map(Number);
@@ -1063,6 +1169,14 @@ $("set-seed").addEventListener("click", (e) => { const b = target(e).closest<HTM
 function renderThemeChoice() {
   $("set-theme").querySelectorAll<HTMLElement>("[data-v]").forEach((b) => b.classList.toggle("on", b.dataset.v === setThemeChoice));
 }
+// The same choices in Settings and in the welcome dialog.
+const THEMES: [string, string][] = [
+  ["system", "System"], ["light", "Light"], ["dark", "Dark"],
+  ["terminal-light", "Terminal Light"], ["terminal-dark", "Terminal Dark"],
+  ["flat98", "Flat 98"], ["win98", "Win98"], ["system7", "Mac System 7"], ["platinum", "Mac Platinum"],
+  ["cde", "Linux CDE"], ["gnome2", "Linux GNOME 2"],
+];
+for (const id of ["set-theme", "welcome-theme"]) $(id).innerHTML = THEMES.map(([v, label]) => `<button type="button" data-v="${v}">${label}</button>`).join("");
 // Picking a theme previews it at once; Cancel puts the saved one back.
 $("set-theme").addEventListener("click", (e) => {
   const b = target(e).closest<HTMLElement>("[data-v]");
@@ -1071,7 +1185,7 @@ $("set-theme").addEventListener("click", (e) => {
   renderThemeChoice();
   window.setTheme(setThemeChoice);
 });
-const restoreTheme = () => { window.setTheme(settings().theme); applyScale(settings().uiScale); };
+const restoreTheme = () => { window.setTheme(settings().theme); applyScale(settings().uiScale); applyRows(settings().rowHeight); };
 $("dlg-settings").addEventListener("cancel", restoreTheme); // Escape
 $("dlg-settings").addEventListener("close", () => { restoreTheme(); applyScale(state.settings?.uiScale); });
 function openSettings(tab = "general") {
@@ -1103,6 +1217,8 @@ function openSettings(tab = "general") {
   renderDebridProvider();
   setScale = s.uiScale || 100;
   renderScale();
+  setRows = s.rowHeight || "normal";
+  renderRows();
   setVideoDef = s.videoDefault || "ask";
   $("set-subs").value = s.videoSubtitles || "";
   setSponsor = s.videoSponsorblock || "off";
@@ -1118,10 +1234,18 @@ function openSettings(tab = "general") {
   $("set-progress-win").checked = s.showProgressWindow;
   $("set-tray").checked = s.closeToTray;
   $("set-start").checked = s.startWithSystem;
+  $("set-torrent-links").checked = s.torrentLinks;
+  $("set-ignored").value = (s.ignoredTypes || []).join(", ");
   $("set-autoupdate").checked = s.autoUpdateCheck;
   $("set-devchannel").checked = s.includeDevBuilds;
   $("set-debuglog").checked = s.debugLog;
-  renderUpdateStatus();
+  setUpdateInterval = UPDATE_INTERVALS.includes(s.updateIntervalHours) ? s.updateIntervalHours : 12;
+  renderUpdateInterval();
+  $("update-check").disabled = checking || installBusy();
+  if (checking) setUpdateStatus("Checking…");
+  else if (s.skippedUpdateVersion) setUpdateStatus(`${s.skippedUpdateVersion} is skipped. Check for updates to look again.`);
+  else if (update) foundStatus(update);
+  else setUpdateStatus(`You have ${state.tag || "this version"}`);
   loadIntegration();
   loadTools();
   $("set-conns").value = String(s.connections);
@@ -1201,7 +1325,7 @@ function renderLimits() {
   if (document.activeElement !== c) c.value = LIMITS.includes(setLimitKib) ? "" : String(setLimitKib);
 }
 $("set-limits").addEventListener("click", (e) => { const b = target(e).closest<HTMLElement>("[data-k]"); if (b) { setLimitKib = Number(b.dataset.k); renderLimits(); } });
-$("set-limit-custom").addEventListener("input", (e) => { setLimitKib = Math.max(0, Number.parseInt($("set-limit-custom").value, 10) || 0); renderLimits(); });
+$("set-limit-custom").addEventListener("input", () => { setLimitKib = Math.max(0, Number.parseInt($("set-limit-custom").value, 10) || 0); renderLimits(); });
 function showTab(tab: string) {
   $("set-err").textContent = "";
   $("set-nav").querySelectorAll<HTMLElement>("[data-tab]").forEach((b) => b.classList.toggle("on", b.dataset.tab === tab));
@@ -1341,6 +1465,7 @@ async function saveSettings(s: Settings) {
   await call("set_settings", { settings: s });
   // The backend tidies some values (categories), so keep its copy.
   try { state.settings = (await invoke("get_state")).settings; } catch { state.settings = s; }
+  scheduleUpdateChecks();
   render();
 }
 $("form-settings").addEventListener("submit", async (e) => {
@@ -1382,6 +1507,7 @@ $("form-settings").addEventListener("submit", async (e) => {
     debridProvider: setDebridProvider,
     debridToken: $("set-debrid").value.trim(),
     uiScale: setScale,
+    rowHeight: setRows,
     videoDefault: setVideoDef,
     videoSubtitles: $("set-subs").value.trim(),
     videoSponsorblock: setSponsor,
@@ -1394,6 +1520,8 @@ $("form-settings").addEventListener("submit", async (e) => {
     showProgressWindow: $("set-progress-win").checked,
     closeToTray: $("set-tray").checked,
     startWithSystem: $("set-start").checked,
+    torrentLinks: $("set-torrent-links").checked,
+    ignoredTypes: parseExts($("set-ignored").value),
     autoUpdateCheck: $("set-autoupdate").checked,
     includeDevBuilds: $("set-devchannel").checked,
     debugLog: $("set-debuglog").checked,
@@ -1405,6 +1533,9 @@ $("form-settings").addEventListener("submit", async (e) => {
     startAt: setStartAt,
     dailyStart: $("set-daily-start").value,
     dailyEnd: $("set-daily-end").value,
+    updateIntervalHours: setUpdateInterval,
+    skippedUpdateVersion: settings().skippedUpdateVersion,
+    listSortBy: settings().listSortBy || "date",
   });
   $("dlg-settings").close();
   toast("Settings saved", "ok");
@@ -1429,7 +1560,7 @@ $("welcome-tools-go").onclick = async () => {
   }
 };
 // Escape counts as "Get started" too.
-$("dlg-welcome").addEventListener("close", () => saveSettings({ ...settings(), welcomeDone: true }));
+$("dlg-welcome").addEventListener("close", () => saveSettings({ ...settings(), welcomeDone: true, torrentLinks: $("welcome-torrent-links").checked }));
 async function maybeWelcome() {
   if (settings().welcomeDone) return;
   const t = await call("tools_status").catch(() => null);
@@ -1439,58 +1570,20 @@ async function maybeWelcome() {
     return;
   }
   renderWelcomeTheme();
+  $("welcome-torrent-links").checked = settings().torrentLinks;
   $("dlg-welcome").showModal();
 }
 
 // ---------- updates ----------
-// Looks at GitHub's releases; the card and button open the release page,
-// where the installers are.
-let update: UpdateInfo | null = null;
-const updateCheck = { last: 0, error: "", checking: false };
-function renderUpdateStatus() {
-  const el = $("update-status"), u = update;
-  el.className = updateCheck.error ? "err" : u ? "" : updateCheck.last ? "ok" : "";
-  el.textContent = updateCheck.checking ? "Checking…"
-    : updateCheck.error ? `Couldn't check: ${updateCheck.error}`
-    : u ? `${u.tag} is available (you have ${state.tag})`
-    : updateCheck.last ? `You're up to date (${state.tag})` : `You have ${state.tag || "this version"}`;
-  $("update-check").disabled = updateCheck.checking;
-}
-// `manual` also reports "up to date" and errors; automatic checks stay quiet.
-async function checkForUpdate(manual = false) {
-  if (updateCheck.checking) return;
-  updateCheck.checking = true; updateCheck.error = "";
-  renderUpdateStatus();
-  // The switch in an open Settings window applies to the check at once.
-  const dev = $("dlg-settings").open ? $("set-devchannel").checked : settings().includeDevBuilds;
-  try {
-    const found = await invoke("check_update", { includeDev: dev });
-    updateCheck.last = Date.now();
-    update = found;
-    renderUpdate();
-    if (manual && !found) toast("SwiftDL is up to date", "ok");
-  } catch (e) {
-    updateCheck.error = String(e);
-    if (manual) toast(esc(updateCheck.error), "err");
-  }
-  updateCheck.checking = false;
-  renderUpdateStatus();
-}
-$("update-check").onclick = () => checkForUpdate(true);
 $("repo-link").onclick = (e) => { e.preventDefault(); call("open_url", { url: `https://github.com/${state.repo || "SailHighSea/swiftdl"}` }); };
 $("open-logs").onclick = () => call("open_log_folder");
-$("set-devchannel").addEventListener("change", () => { update = null; renderUpdateStatus(); });
-// A few seconds after start, then every six hours while it's running.
-function scheduleUpdateChecks() {
-  const auto = () => { if (settings().autoUpdateCheck) { checkForUpdate(false); checkToolsUpdate(false); } };
-  setTimeout(auto, 5000);
-  setInterval(auto, 6 * 3600 * 1000);
-}
 
 // ---------- data ----------
 function ingest(items: Item[]) {
   // Torrents (also ones added before this category existed) get their own.
   for (const it of items) if (Array.isArray(it.torrentFiles)) it.category = "Torrents";
+  // A download just added would be hidden by the Missing filter.
+  if (state.missingOnly && items.some((i) => !byId(i.id))) state.missingOnly = false;
   state.items = items;
   let total = 0;
   for (const it of items) {
@@ -1505,65 +1598,271 @@ function ingest(items: Item[]) {
   if (state.totalHist.length > HISTORY) state.totalHist.shift();
   render();
 }
-// Updates: check a few seconds after start, then twice a day. A dismissed
-// version stays quiet; the next one shows again.
+// Updates: checked a few seconds after start, then on the interval from
+// Settings. A skipped version stays quiet; the next one shows again.
+// Older builds kept the skipped version here; it moves to Settings on boot.
 const SKIP_KEY = "swiftdl.skipUpdate";
-function renderUpdate(busy = false) {
-  const card = $("update");
-  let skipped = "";
-  try { skipped = localStorage.getItem(SKIP_KEY) || ""; } catch {}
-  card.hidden = !update || update.tag === skipped;
-  if (card.hidden || !update) return;
-  const install = update.asset ? (update.asset.endsWith(".exe") ? "Install and restart" : "Download") : "Get it";
-  card.innerHTML = `<span class="ob-icon">${icon("download")}</span>
-    <span class="ob-text"><b>SwiftDL ${esc(update.tag)} is available</b>${busy ? "Downloading the update…" : "You have " + esc(state.version)}</span>
-    <span class="ob-actions">${busy ? "" : `<button class="link-btn" data-notes>What's new</button><button class="link-btn" data-install>${install}</button><button class="sq-btn" data-skip title="Skip this version">${icon("x")}</button>`}</span>`;
+let update: UpdateInfo | null = null;
+// The channel it was found on; installing looks again on the same one.
+let updateDev = false;
+const UPDATE_INTERVALS = [1, 6, 12, 24];
+const updateIntervalHours = () => {
+  const h = settings().updateIntervalHours;
+  return UPDATE_INTERVALS.includes(h) ? h : 12;
+};
+// The install's phase lives here, not in renderUpdate's arguments, so a
+// periodic re-check or a re-render can never wipe an in-progress banner.
+type Phase =
+  | { kind: "idle" }
+  | { kind: "downloading"; downloaded: number; total: number | null }
+  | { kind: "verifying" }
+  | { kind: "starting" }
+  | { kind: "error"; message: string };
+let phase: Phase = { kind: "idle" };
+let checking = false;
+const installBusy = () => phase.kind !== "idle" && phase.kind !== "error";
+const notSkipped = () => update?.tag !== (settings().skippedUpdateVersion || "");
+function setUpdateStatus(text: string, kind: "" | "ok" | "err" = "") {
+  const el = $("update-status");
+  el.textContent = text;
+  el.className = kind;
 }
+// The switch in an open Settings window applies to a check at once.
+const devChannel = () => ($("dlg-settings").open ? $("set-devchannel").checked : settings().includeDevBuilds);
+const foundStatus = (u: UpdateInfo | null) =>
+  setUpdateStatus(u ? `${u.tag} is available (you have ${state.tag})` : `You're up to date (${state.tag})`, u ? "" : "ok");
+const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+async function persistSkippedVersion(version: string) {
+  await invoke("set_skipped_update_version", { version });
+  if (state.settings) state.settings.skippedUpdateVersion = version;
+}
+function clearLegacySkipKey() {
+  try { localStorage.removeItem(SKIP_KEY); } catch {}
+}
+// One-time move of the old localStorage skip into Settings, before any
+// update check is scheduled. A failed write keeps the key for the next boot.
+async function migrateSkippedUpdate() {
+  let legacy = "";
+  try { legacy = localStorage.getItem(SKIP_KEY) || ""; } catch { return; }
+  if (!legacy) return;
+  if (settings().skippedUpdateVersion) { clearLegacySkipKey(); return; }
+  try {
+    await persistSkippedVersion(legacy);
+    clearLegacySkipKey();
+  } catch {}
+}
+let updateTimeout: ReturnType<typeof setTimeout> | null = null;
+let updateTimer: ReturnType<typeof setInterval> | null = null;
+let appliedCheck: { on: boolean; hours: number } | null = null;
+// Applies the saved automatic-check settings to the timers. Unchanged
+// settings leave the timers alone, so unrelated saves don't shift checks.
+function scheduleUpdateChecks() {
+  const on = settings().autoUpdateCheck !== false;
+  const hours = updateIntervalHours();
+  if (appliedCheck && appliedCheck.on === on && appliedCheck.hours === hours) return;
+  const wasOn = appliedCheck?.on ?? false;
+  if (updateTimeout) { clearTimeout(updateTimeout); updateTimeout = null; }
+  if (updateTimer) { clearInterval(updateTimer); updateTimer = null; }
+  appliedCheck = { on, hours };
+  if (!on) return;
+  // An interval-only change replaces the recurring timer without an extra
+  // check a few seconds later.
+  const auto = () => { void checkUpdate("auto"); checkToolsUpdate(false); };
+  if (!wasOn) updateTimeout = setTimeout(auto, 5000);
+  updateTimer = setInterval(auto, hours * 3_600_000);
+}
+function renderUpdate() {
+  const card = $("update");
+  // A busy install keeps its banner even if this version was skipped.
+  card.hidden = !update || (!installBusy() && !notSkipped());
+  if (card.hidden || !update) return;
+  if (phase.kind !== "idle" && phase.kind !== "error") {
+    const label =
+      phase.kind === "downloading" ? "Downloading the update…"
+      : phase.kind === "verifying" ? "Checking the download…"
+      : "Installing update. SwiftDL will restart.";
+    // The live region only ever carries the phase; the ticking percent goes
+    // to its own plain span, so screen readers hear the phase, not the noise.
+    card.innerHTML = `<span class="ob-icon">${icon("download")}</span>
+      <span class="ob-text"><b>SwiftDL ${esc(update.tag)} is available</b><span class="up-status" aria-live="polite">${esc(label)}</span><span class="up-percent"></span></span>
+      <span class="up-progress" role="progressbar" aria-label="Update download" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" hidden></span>`;
+    return;
+  }
+  if (phase.kind === "error") {
+    card.innerHTML = `<span class="ob-icon">${icon("download")}</span>
+      <span class="ob-text"><b>Update failed</b><span class="up-status" aria-live="polite" title="${esc(phase.message)}">${esc(phase.message)}</span></span>
+      <span class="ob-actions"><button class="link-btn" data-notes>Open release page</button><button class="link-btn" data-install>Retry</button><button class="sq-btn" data-skip title="Skip this version">${icon("x")}</button></span>
+      <span class="up-progress" hidden></span>`;
+    return;
+  }
+  const install = update.canInstall ? "Install and restart" : update.asset ? "Download" : "Get it";
+  card.innerHTML = `<span class="ob-icon">${icon("download")}</span>
+    <span class="ob-text"><b>SwiftDL ${esc(update.tag)} is available</b><span class="up-status">You have ${esc(state.tag)}</span></span>
+    <span class="ob-actions"><button class="link-btn" data-notes>What's new</button><button class="link-btn" data-install>${install}</button><button class="sq-btn" data-skip title="Skip this version">${icon("x")}</button></span>
+    <span class="up-progress" role="progressbar" aria-label="Update download" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" hidden></span>`;
+}
+function fmtMb(bytes: number) {
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+/** The bar inside the update banner; only its value and the percent change here. */
+function renderProgress(p: { downloaded: number; total: number | null }) {
+  if (phase.kind !== "downloading") return;
+  phase.downloaded = p.downloaded;
+  if (p.total != null) phase.total = p.total;
+  const card = $("update"), bar = card.querySelector(".up-progress") as HTMLElement | null;
+  const percentEl = card.querySelector(".up-percent");
+  if (!bar) return;
+  const total = phase.total;
+  bar.hidden = total == null || total === 0;
+  if (total != null && total > 0) {
+    const percent = Math.min(100, Math.max(0, (p.downloaded / total) * 100));
+    bar.style.width = `${percent}%`;
+    bar.setAttribute("aria-valuenow", String(Math.round(percent)));
+    const of = `${fmtMb(p.downloaded)} of ${fmtMb(total)}`;
+    bar.setAttribute("aria-valuetext", of);
+    if (percentEl) percentEl.textContent = ` ${Math.round(percent)}%, ${of}`;
+  } else if (percentEl) {
+    percentEl.textContent = ` ${fmtMb(p.downloaded)}`;
+  }
+}
+async function checkUpdate(source: "auto" | "manual" | "recovery" = "auto") {
+  if (checking || installBusy()) return;
+  checking = true;
+  $("update-check").disabled = true;
+  setUpdateStatus("Checking…");
+  try {
+    if (source === "manual") {
+      // Looking again means the skipped version counts no more, even if
+      // this check fails or finds nothing newer.
+      try {
+        if (settings().skippedUpdateVersion) await persistSkippedVersion("");
+        clearLegacySkipKey();
+      } catch (err) {
+        setUpdateStatus(`Couldn't check: ${errText(err)}`, "err");
+        return;
+      }
+      let fresh: UpdateInfo | null;
+      try { fresh = await invoke("check_update", { includeDev: (updateDev = devChannel()) }); } catch (err) {
+        // An install started meanwhile already owns the banner and status.
+        if (!installBusy()) setUpdateStatus(`Couldn't check: ${errText(err)}`, "err");
+        return;
+      }
+      // The install may have started while this check was in flight; its
+      // result is stale then, and must not overwrite the busy banner.
+      if (installBusy()) return;
+      if (phase.kind === "error" && fresh?.tag !== update?.tag) phase = { kind: "idle" };
+      update = fresh;
+      renderUpdate();
+      foundStatus(fresh);
+      return;
+    }
+    let fresh: UpdateInfo | null;
+    try { fresh = await invoke("check_update", { includeDev: (updateDev = devChannel()) }); } catch { return; }
+    if (installBusy()) return;
+    // Automatic checks turned off while this one was in flight: drop it.
+    if (source === "auto" && settings().autoUpdateCheck === false) return;
+    if (phase.kind === "error" && fresh?.tag !== update?.tag) phase = { kind: "idle" };
+    update = fresh;
+    renderUpdate();
+    if (source === "recovery") foundStatus(fresh);
+  } finally {
+    checking = false;
+    $("update-check").disabled = installBusy();
+    // An automatic check doesn't own the Settings status line; put the
+    // plain summary back if it left "Checking…" behind.
+    if (source === "auto" && $("update-status").textContent === "Checking…") {
+      const skipped = settings().skippedUpdateVersion || "";
+      setUpdateStatus(skipped ? `Version ${skipped} is skipped. Check for updates to look again.` : `You have ${state.tag}`);
+    }
+  }
+}
+$("update-check").addEventListener("click", () => { void checkUpdate("manual"); });
 $("update").addEventListener("click", async (e) => {
   const b = (e.target as HTMLElement).closest("button");
   if (!b || !update) return;
   if (b.hasAttribute("data-notes")) invoke("open_url", { url: update.url });
   else if (b.hasAttribute("data-skip")) {
-    try { localStorage.setItem(SKIP_KEY, update.tag); } catch {}
-    renderUpdate();
+    // A busy install keeps its banner; only an idle or failed one can skip.
+    if (installBusy()) return;
+    try {
+      await persistSkippedVersion(update.tag);
+      phase = { kind: "idle" };
+      renderUpdate();
+    } catch {
+      toast("Couldn't skip this version", "err");
+    }
   } else if (b.hasAttribute("data-install")) {
-    renderUpdate(true);
-    try { await invoke("install_update", { url: update.asset || update.url }); renderUpdate(); }
-    catch (err) { renderUpdate(); toast(`Update failed: ${err}`); }
+    // Without an in-place install the backend only opens the release page;
+    // open it here so the banner never claims to be downloading.
+    if (!update.canInstall) { invoke("open_url", { url: update.asset || update.url }); return; }
+    phase = { kind: "downloading", downloaded: 0, total: update.size || null };
+    renderUpdate();
+    try {
+      await invoke("install_update", { tag: update.tag, includeDev: updateDev });
+      phase = { kind: "idle" };
+      renderUpdate();
+    } catch (err) {
+      phase = { kind: "error", message: String(err) };
+      renderUpdate();
+      // The release may have moved since the banner was shown; the error text
+      // stays up, but Retry and the banner must reflect the new release.
+      checkUpdate("recovery");
+    }
   }
 });
+// Progress for an in-place update, streamed by the installer download. Tauri
+// does not promise the event lands before the invoke reply, so a late event
+// must never light the banner up on its own: only an install in flight listens.
+listen("update-progress", (e) => {
+  const { phase: kind, downloaded, total } = e.payload;
+  if (phase.kind !== "downloading" && phase.kind !== "verifying") return;
+  if (kind === "downloading") {
+    renderProgress({ downloaded, total });
+  } else if (kind === "verifying" || kind === "starting") {
+    if (phase.kind !== kind) {
+      phase = { kind };
+      renderUpdate();
+    }
+  }
+}).catch(() => {});
 async function boot() {
   hydrate();
   const s = await invoke("get_state");
   state.settings = s.settings;
   window.setTheme(s.settings.theme);
   applyScale(s.settings.uiScale);
+  applyRows(s.settings.rowHeight);
   state.pending = s.pending;
   const info = await invoke("app_info").catch(() => null);
   state.tag = info?.tag ?? ""; state.repo = info?.repo ?? "";
   state.version = s.version;
   $("version").textContent = `Version ${s.version}${info?.tag && info.tag !== `v${s.version}` ? ` (${info.tag})` : ""}`;
   if (info?.logFile) $("log-path").textContent = info.logFile;
+  if (/Mac/i.test(navigator.userAgent)) for (const id of ["set-torrent-links", "welcome-torrent-links"]) $(id).closest<HTMLElement>(".set-row")!.hidden = true;
   $("set-start-title").textContent = /Windows/i.test(navigator.userAgent) ? "Start with Windows" : "Start when I sign in";
   scheduleUpdateChecks();
   ingest(s.items);
   nextPending();
   maybeWelcome();
   loadIntegration();
+  void refreshMissing();
   // Every 2 s until a browser connects, so adding the extension shows up at
   // once; after that a slow check is enough. Also on coming back to the window.
   let tick = 0;
   setInterval(() => { if (!state.integration?.lastSeen || ++tick % 8 === 0) loadIntegration(); }, 2000);
-  window.addEventListener("focus", () => loadIntegration());
-  await listen("downloads", (e) => ingest(e.payload));
+  window.addEventListener("focus", () => { loadIntegration(); scheduleRefreshMissing(); });
+  await migrateSkippedUpdate();
+  scheduleUpdateChecks();
+  await listen("downloads", (e) => { ingest(e.payload); });
   // A one-time setting finished (when-done fired, or the queue's start time came).
-  await listen("settings", (e) => { state.settings = e.payload; if ($("dlg-settings").open) openSettings(); });
+  await listen("settings", (e) => { state.settings = e.payload; scheduleUpdateChecks(); if ($("dlg-settings").open) openSettings(); });
   await listen("incoming", () => invoke("get_state").then((s) => { state.pending.push(...s.pending); nextPending(); }));
   setInterval(() => {
     if (!state.items.some((i) => i.status === "downloading")) {
       state.totalHist.push(0);
       if (state.totalHist.length > HISTORY) state.totalHist.shift();
       areaChart($("net-graph"), state.totalHist);
+      $("net-spark").textContent = textSpark(state.totalHist);
     }
   }, 500);
   addEventListener("resize", () => render());
