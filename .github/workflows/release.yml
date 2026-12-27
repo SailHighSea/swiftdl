@@ -11,7 +11,8 @@
 # tag that already has a release, the files are added to that release.
 # Every push to dev builds portable copies and installers into a public pre-release named
 # like "SwiftDL v0.3.1-dev1" (the number counts up per version); tagged
-# releases are drafts to review.
+# releases are drafts to review. Once a version has a stable release, dev builds
+# are named for the next one.
 name: Release
 
 on:
@@ -67,10 +68,10 @@ jobs:
           elif [ "$GITHUB_REF_TYPE" = branch ] && [ -z "${{ inputs.tag }}" ]; then
             echo "dev=true" >> "$GITHUB_OUTPUT"
             echo "DEV=1" >> "$GITHUB_ENV"
-            # A dev build: v<app version>-dev<n>, n one past the last such tag.
+            # A dev build: v<version>-dev<n> (see tools/dev_tag.sh).
             ver=$(jq -r .version app/src-tauri/tauri.conf.json)
-            n=$(gh release list --limit 200 --json tagName --jq "[.[] | select(.tagName | startswith(\"v$ver-dev\"))] | length")
-            tag="v$ver-dev$((n + 1))"
+            tags=$(gh release list --limit 200 --json tagName --jq '.[].tagName')
+            tag=$(bash tools/dev_tag.sh "$ver" <<<"$tags")
           else
             tag="${{ inputs.tag || github.ref_name }}"
           fi
@@ -275,9 +276,10 @@ jobs:
                 gecko_android: {strict_min_version: "142.0"}}' \
             extension/manifest.json > firefox/manifest.json
           # Mozilla signs each version once, so a dev build (v0.3.0-dev2)
-          # becomes version 0.3.0.2.
+          # becomes version 0.3.0.2. The version comes from the tag, which can be
+          # ahead of the manifest's once that version has a stable release.
           case "$TAG" in
-            *-dev*) jq --arg v "$(jq -r .version extension/manifest.json).${TAG##*-dev}" '.version = $v'                       firefox/manifest.json > firefox/m.json && mv firefox/m.json firefox/manifest.json ;;
+            *-dev*) base="${TAG#v}"; jq --arg v "${base%-dev*}.${TAG##*-dev}" '.version = $v'                       firefox/manifest.json > firefox/m.json && mv firefox/m.json firefox/manifest.json ;;
           esac
           (cd firefox && zip -r ../swiftdl-firefox.xpi .)
           # Sign it with Mozilla (unlisted channel) when AMO API keys are set,

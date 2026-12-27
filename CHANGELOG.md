@@ -9,6 +9,7 @@ uses [Semantic Versioning](https://semver.org/).
 ### Fixed
 - Extension downloads no longer fail on Linux when a site's cookies are large.
 - Videos with very long titles keep their file extension, so they can be joined.
+- Dev builds made after a stable release are numbered for the next version, so the updater offers them.
 
 ### Changed
 - macOS builds are off by default: releases carry Windows and Linux only, unless the Release workflow is run by hand

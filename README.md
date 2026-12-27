@@ -72,7 +72,7 @@ Settings > About checks for updates, sets how often SwiftDL looks and whether it
 
 **Installers** come with tagged releases: Windows `.exe` or `.msi` (per user, no admin rights needed), macOS `.dmg`, and Linux `.AppImage`, `.deb` or `.rpm`.
 
-Get them from the [Releases page](https://github.com/SailHighSea/swiftdl/releases). Builds named like `v0.3.1-dev1` are pre-releases made from the `dev` branch.
+Get them from the [Releases page](https://github.com/SailHighSea/swiftdl/releases). Builds named like `v0.3.1-dev1` are pre-releases made from the `dev` branch; once a version has a stable release, they are named for the next one.
 
 Then add the [browser extension](#browser-extension) (Firefox, Chrome, Edge, Brave or Vivaldi) so SwiftDL can catch your downloads.
 

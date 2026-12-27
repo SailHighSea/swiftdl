@@ -29,6 +29,7 @@ jobs:
       - name: Test browser handoff fallback
         run: node tools/test_extension.cjs
       - run: node tools/test_ui.cjs
+      - run: bash tools/test_dev_tag.sh
       - run: cargo test --workspace
       - run: cargo build -p swiftdl-app
 
