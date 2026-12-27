@@ -23,7 +23,8 @@ The free, open-source download manager for Windows, macOS and Linux.
 <br />
 <br />
 
-<a href="https://github.com/SailHighSea/swiftdl/releases/latest"><img src="https://img.shields.io/badge/Download_SwiftDL-18181b?style=for-the-badge" alt="Download SwiftDL" height="40" /></a>
+<a href="https://sailhighsea.github.io/PkgMngr/add/?repo=SailHighSea/swiftdl"><img src="https://img.shields.io/badge/Add%20to-PkgMngr-blue" alt="Add to PkgMngr" height="32" /></a>
+<a href="https://github.com/SailHighSea/swiftdl/releases/latest"><img src="https://img.shields.io/badge/Download-SwiftDL-blue" alt="Download SwiftDL" height="32" /></a>
 
 [Why SwiftDL](#your-browser-is-the-bottleneck) · [Download](#download) · [Features](#features) · [How it works](#how-it-works) · [Browser extension](#browser-extension) · [FAQ](#faq) · [Build from source](#build-from-source)
 
@@ -54,6 +55,8 @@ Everything lands in one place: live speed, every connection, queue, pause and re
 <p align="center"><img src="docs/assets/app-dark.png" width="1000" alt="SwiftDL main window: the download list, with live speed, connections and a detail panel" /></p>
 
 ## Download
+
+**Add to PkgMngr** opens [PkgMngr](https://github.com/SailHighSea/PkgMngr), if you have it, and searches for SwiftDL. Nothing is installed until you choose it.
 
 **Portable** (unzip anywhere and run it; settings, downloads and tools stay in a `data` folder beside the app):
 
@@ -178,7 +181,7 @@ SwiftDL checks the file before downloading: its real name, size, type and whethe
 
 **Everyday**
 
-- **Lives in the tray** and starts with your computer. Close the window and downloads keep going.
+- **Lives in the tray** and starts with your computer. Close the window and downloads keep going. A download's window can also be sent to the tray, where its own icon shows progress.
 - **Progress on the taskbar button.**
 - **Tidy by default.** Files are sorted into Video, Music, Programs, Compressed and Documents folders.
 - **Per-download controls.** The download window can limit that one download's speed, and open, unpack, exit, sleep or shut down when it finishes.

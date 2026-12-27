@@ -649,6 +649,14 @@ impl DownloadManager {
         (g.settings.debrid_provider.clone(), g.settings.debrid_token.clone())
     }
 
+    pub fn download_of(&self, label: &str) -> Option<u64> {
+        download_in(&self.inner.lock().unwrap().windows, label)
+    }
+
+    pub fn window_label(&self, id: u64) -> String {
+        self.inner.lock().unwrap().windows.get(&id).cloned().unwrap_or_else(|| format!("dl-{id}"))
+    }
+
     pub fn item(&self, id: u64) -> Option<Item> {
         self.inner.lock().unwrap().items.iter().find(|i| i.id == id).cloned()
     }
@@ -892,7 +900,7 @@ impl DownloadManager {
             let open_windows = g
                 .windows
                 .values()
-                .filter(|label| self.app.get_webview_window(label).is_some())
+                .filter(|label| self.app.get_webview_window(label).is_some_and(|w| w.is_visible().unwrap_or(true)))
                 .count();
             if !Self::should_open_progress_window(ids.len(), queued, open_windows) {
                 return;
@@ -1111,6 +1119,12 @@ impl DownloadManager {
                     }
                 }
             }
+        }
+        // A window put away in the tray comes back to say how it ended.
+        if let Some(item) = self.item(id)
+            && (item.status == Status::Error || (item.status == Status::Completed && !item.when_done.quiet))
+        {
+            crate::windows::restore(&self.app, &self.window_label(id));
         }
         if let Some((id, wishes, label)) = done {
             self.do_when_done(id, &wishes, label);
@@ -1373,6 +1387,7 @@ impl DownloadManager {
                     }
                     item.speed = r.speed;
                     item.connections = r.progress.connections.load(Ordering::Relaxed);
+                    note_resumable(item, &r.progress);
                     item.remaining = r.progress.remaining.lock().unwrap().clone();
                     item.segments = r.progress.segments.lock().unwrap().clone();
                     item.note = r.note.lock().unwrap().clone();
@@ -1386,6 +1401,7 @@ impl DownloadManager {
             (items.clone(), active)
         };
         self.taskbar_progress(&snapshot);
+        crate::minitray::update(&self.app, &snapshot);
         let _ = self.app.emit("downloads", snapshot);
         if active && n.is_multiple_of(10) {
             self.save();
@@ -1636,6 +1652,21 @@ mod daily_window_tests {
 /// A failure in plain words. A started file whose server now refuses it
 /// (401, 403, 410) almost always has a link that expired, and the fix is
 /// clicking it on the site again, which continues it (`continue_with`).
+/// Shows while a file is still downloading whether its server can resume, and
+/// so be split. Only trusted once a connection is receiving, which is after the
+/// server has answered; video and torrent downloads report this differently.
+fn note_resumable(item: &mut Item, progress: &Progress) {
+    if item.format.is_none() && item.torrent_files.is_none() && progress.connections.load(Ordering::Relaxed) > 0 {
+        item.resumable = progress.resumable.load(Ordering::Relaxed);
+    }
+}
+
+/// The download a window shows. Not always in its label: one that started as
+/// "New download" keeps that window, and its label, for the progress.
+fn download_in(windows: &HashMap<u64, String>, label: &str) -> Option<u64> {
+    windows.iter().find(|(_, l)| *l == label).map(|(id, _)| *id)
+}
+
 fn explain_error(msg: &str, resumable_progress: bool) -> String {
     let refused = ["401", "403", "410"].iter().any(|code| msg.contains(&format!("returned {code}")) || msg.contains(&format!("got {code}")));
     if refused && resumable_progress {
@@ -1820,6 +1851,29 @@ mod files_exists_tests {
     use super::*;
     use std::sync::Mutex;
     use std::collections::HashMap;
+
+    #[test]
+    fn a_running_download_says_when_its_server_cannot_split_it() {
+        let mut item = make_item(1, "a.zip".into(), Status::Downloading);
+        let progress = Progress::default();
+        note_resumable(&mut item, &progress);
+        assert!(item.resumable, "nothing is known before the server answers");
+        progress.connections.store(1, Ordering::Relaxed);
+        note_resumable(&mut item, &progress);
+        assert!(!item.resumable);
+        item.resumable = true;
+        item.format = Some("best".into());
+        note_resumable(&mut item, &progress);
+        assert!(item.resumable, "videos are left alone");
+    }
+
+    #[test]
+    fn a_new_download_window_is_matched_to_its_download() {
+        let windows = HashMap::from([(3, "new-1".to_string()), (4, "dl-4".to_string())]);
+        assert_eq!(download_in(&windows, "new-1"), Some(3));
+        assert_eq!(download_in(&windows, "dl-4"), Some(4));
+        assert_eq!(download_in(&windows, "new-2"), None);
+    }
 
     fn make_item(id: u64, path: std::path::PathBuf, status: Status) -> Item {
         Item {

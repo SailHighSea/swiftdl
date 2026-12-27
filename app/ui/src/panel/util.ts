@@ -11,6 +11,7 @@ const P: Record<string, string> = {
   plus: '<path d="M12 5v14M5 12h14"/>',
   globe: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5a13 13 0 0 1 0 17M12 3.5a13 13 0 0 0 0 17"/>',
   chevron: '<path d="m9.5 6 6 6-6 6"/>',
+  tray: '<path d="M12 4v9M8 9.5l4 4 4-4M4.5 15v4.5h15V15"/>',
   chevDown: '<path d="m6 9.5 6 6 6-6"/>',
   chevUp: '<path d="m6 14.5 6-6 6 6"/>',
   x: '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',

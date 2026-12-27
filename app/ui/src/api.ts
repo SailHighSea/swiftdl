@@ -217,6 +217,7 @@ export interface Commands {
   show_item: [{ id: number }, void];
   /** Makes a download's card window as tall as the card needs. */
   fit_window: [{ height: number }, void];
+  minimize_to_tray: [void, void];
   check_update: [{ includeDev: boolean }, UpdateInfo | null];
   tools_status: [void, ToolsStatus];
   install_tools: [void, void];

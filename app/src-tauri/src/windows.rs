@@ -60,6 +60,48 @@ fn is_card(label: &str) -> bool {
     label.starts_with("dl-") || label.starts_with("new-")
 }
 
+/// Puts a running download's window away in the tray, like IDM's "Hide".
+/// If that can't be done it is minimized to the taskbar instead.
+fn goes_to_tray(label: &str, running: bool, has_tray: bool) -> bool {
+    is_card(label) && running && has_tray
+}
+
+/// `item` is the download the window shows, if it is still running.
+pub fn to_tray(w: &WebviewWindow, item: Option<&crate::manager::Item>) -> tauri::Result<()> {
+    let app = w.app_handle();
+    if let Some(item) = item
+        && goes_to_tray(w.label(), true, app.tray_by_id("main").is_some())
+    {
+        // Without an icon of its own the window would be hard to find again.
+        match crate::minitray::add(app, item) {
+            Ok(()) => return w.hide(),
+            Err(e) => crate::applog::error(format!("no tray icon for {}: {e:#}", w.label())),
+        }
+    }
+    w.minimize()
+}
+
+/// Brings back a download window that was put away in the tray.
+pub fn restore(app: &AppHandle, label: &str) {
+    if let Some(w) = app.get_webview_window(label)
+        && !w.is_visible().unwrap_or(true)
+    {
+        bring_to_front(&w);
+    }
+    if let Some(mgr) = app.try_state::<std::sync::Arc<crate::manager::DownloadManager>>()
+        && let Some(id) = mgr.download_of(label)
+    {
+        crate::minitray::remove(app, id);
+    }
+}
+
+/// The tray's "Show download windows".
+pub fn restore_all(app: &AppHandle) {
+    for label in app.webview_windows().keys().filter(|l| is_card(l)) {
+        restore(app, label);
+    }
+}
+
 /// The screen the user is on: the one with the pointer.
 fn current_monitor(app: &AppHandle) -> Option<Monitor> {
     app.cursor_position()
@@ -191,6 +233,15 @@ pub fn open(app: &AppHandle, label: &str, query: &str, title: &str) -> tauri::Re
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_running_download_hides_in_the_tray() {
+        assert!(goes_to_tray("dl-3", true, true));
+        assert!(!goes_to_tray("dl-3", false, true), "finished or paused: minimize as usual");
+        assert!(!goes_to_tray("dl-3", true, false), "no tray to come back from");
+        assert!(goes_to_tray("new-1", true, true), "a browser download keeps its New download window");
+        assert!(!goes_to_tray("main", true, true));
+    }
 
     #[test]
     fn cards_sit_in_the_corner_and_cascade() {

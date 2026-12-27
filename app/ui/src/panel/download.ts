@@ -51,6 +51,7 @@ const params = new URLSearchParams(location.search);
 const put = (el: HTMLElement, text: string) => { if (el.textContent !== text) el.textContent = text; };
 const top = (title: string) => `<div class="card-top" data-tauri-drag-region>
   <img src="logo.svg" alt="" width="36" height="36" data-tauri-drag-region><strong class="num" id="w-title" data-tauri-drag-region>${title}</strong>
+  <button type="button" class="act" id="w-tray" title="Minimize to tray" aria-label="Minimize to tray" hidden>${icon("tray")}</button>
   <button type="button" class="act" id="w-close" title="Close (Esc)" aria-label="Close">${icon("x")}</button></div>`;
 const tile = (cat: string, badge = "") => `<span class="tile" style="--c:${catInfo(cat).color}">${icon(catInfo(cat).icon)}${badge}</span>`;
 const row = (label: string, value: string, button = "") => `<div class="opt"><span>${label}</span>${value}${button}</div>`;
@@ -322,7 +323,7 @@ function render() {
   const torrent = Array.isArray(it.torrentFiles), media = !!it.format || torrent;
   const names = (sub: string) => `<span class="names num"><b title="${esc(it.filename)}">${esc(it.filename)}</b><small id="p-sub">${sub}</small></span>`;
   // The name can change once the server has answered.
-  const key = `${state}|${it.filename}|${cat}|${dir}`;
+  const key = `${state}|${it.filename}|${cat}|${dir}|${it.resumable}`;
   if (layout !== key) {
     const focus = !layout.startsWith(state);
     layout = key;
@@ -365,6 +366,7 @@ function render() {
     return;
   }
   const running = it.status === "downloading";
+  $("w-tray").hidden = !running && it.status !== "queued";
   // Every byte is in but the file is still being put together or checked.
   const finishing = running && !!it.size && it.downloaded >= it.size;
   // Still preparing (fetching the video tools): no numbers to show yet.
@@ -386,7 +388,7 @@ function render() {
     rows.innerHTML = segs.map(([s, p, e], n) => {
       const done = p >= e;
       return `<tr class="${done ? "done" : ""}"><td>${n + 1}</td><td>${bytes(e - s)}</td><td>${Math.floor(((p - s) / (e - s)) * 100)}%</td><td>${done ? "Done" : running ? "Receiving" : it.status === "queued" ? "Waiting" : "Paused"}</td></tr>`;
-    }).join("") || `<tr><td colspan="4" class="muted">Parts appear once the download starts.</td></tr>`;
+    }).join("") || `<tr><td colspan="4" class="muted">${it.resumable ? "Parts appear once the download starts." : "This server doesn't allow splitting, so it uses one connection."}</td></tr>`;
   }
 }
 
@@ -406,6 +408,7 @@ view.addEventListener("click", async (e) => {
   const b = (e.target as HTMLElement).closest<HTMLElement>("button");
   if (!b) return;
   if (b.id === "w-close") return close();
+  if (b.id === "w-tray") return void invoke("minimize_to_tray");
   if (b.dataset.more) return unfold(b.dataset.more, !$(b.dataset.more).classList.contains("on"));
   if (b.dataset.a === "copy") {
     await navigator.clipboard.writeText(b.previousElementSibling!.textContent || "");

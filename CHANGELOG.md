@@ -6,7 +6,14 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- A **Minimize to tray** button on the window of a running download puts it away in the tray, with a pixel icon of its own
+  showing the percentage. Click it to bring the window back; right-click to pause, resume or cancel. The window
+  also comes back when the download finishes or fails, or from **Show download windows** in the tray menu.
+
 ### Fixed
+- A download from a server that doesn't allow splitting now says so while it runs, instead of showing
+  "Resume: Supported" and waiting for parts that never appear.
 - A download no longer fails when the server allows fewer connections than SwiftDL opens; it carries on with the ones
   the server accepts.
 - Extension downloads no longer fail on Linux when a site's cookies are large.

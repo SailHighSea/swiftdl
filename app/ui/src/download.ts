@@ -40,6 +40,8 @@ window.addEventListener("load", () => [100, 400, 1200].forEach((t) => setTimeout
 const setTitle = (t: string) => { $("w-title").textContent = t; document.title = t; win?.setTitle(t); };
 
 $("w-min").onclick = () => win?.minimize();
+// Offered while a download runs: the window leaves the taskbar for a tray icon.
+$("w-tray").onclick = () => { if (win) invoke("minimize_to_tray"); };
 $("w-close").onclick = () => (win ? win.close() : window.close());
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("w-close").click(); });
 document.addEventListener("contextmenu", (e) => { if (!(e.target as HTMLElement & HTMLInputElement).closest<HTMLElement>("input")) e.preventDefault(); });
@@ -756,6 +758,7 @@ function render() {
   $("p-pct").textContent = it.size || state === "done" ? `${Math.floor(pct)}%` : "";
   // Still preparing (fetching the video tools): no numbers to show yet.
   const preparing = state === "run" && !!it.note && !it.downloaded;
+  $("w-tray").hidden = state !== "run";
   $("p-left").textContent = preparing ? "" : state === "done" ? bytes(it.size) : it.size ? `${bytes(it.downloaded)} of ${bytes(it.size)}` : bytes(it.downloaded);
   const conns = it.connections ? `${it.connections} connection${it.connections === 1 ? "" : "s"}` : "";
   $("p-right").textContent = state === "run" && !finishing && !preparing ? [speed(it.speed), `${dur(eta)} left`, conns, it.limitKib && limitable ? "limited" : ""].filter(Boolean).join("   ·   ")
@@ -778,14 +781,14 @@ function render() {
       const [s, p, e] = seg, done = p >= e, rate = partSpeeds.get(s)?.speed || 0;
       const note = done ? "done" : paused ? "hold" : rate ? speed(rate) : p > s ? "recv" : "wait";
       return `<div class="${done ? "done" : ""}"><span>${`[${n + 1}]`.padEnd(4)}</span> <b aria-hidden="true">${textBar(part(seg), 28)}</b> ${`${Math.floor(part(seg))}%`.padStart(4)}  ${bytes(e - s).padStart(8)}  <span class="note">${note}</span></div>`;
-    }).join("") || `<div class="muted">Parts appear once the download starts.</div>`;
+    }).join("") || `<div class="muted">${it.resumable ? "Parts appear once the download starts." : "This server doesn't allow splitting, so it uses one connection."}</div>`;
     // Each block is as wide as its part of the file.
     $("p-map").innerHTML = segs.map((seg) => `<i class="${seg[1] >= seg[2] ? "done" : ""}" style="flex-grow:${seg[2] - seg[0]};--got:${part(seg)}%"></i>`).join("");
   } else if (showDetails) {
     $("p-rows").innerHTML = segs.map(([s, p, e], n) => {
       const done = p >= e;
       return `<tr class="${done ? "done" : ""}"><td>${n + 1}</td><td>${bytes(e - s)}</td><td>${Math.floor(((p - s) / Math.max(1, e - s)) * 100)}%</td><td>${done ? "Done" : paused ? "Paused" : "Receiving"}</td></tr>`;
-    }).join("") || `<tr><td colspan="4" class="muted">Parts appear once the download starts.</td></tr>`;
+    }).join("") || `<tr><td colspan="4" class="muted">${it.resumable ? "Parts appear once the download starts." : "This server doesn't allow splitting, so it uses one connection."}</td></tr>`;
   }
 }
 

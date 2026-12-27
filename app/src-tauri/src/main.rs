@@ -7,6 +7,7 @@ mod browser;
 mod commands;
 mod manager;
 mod media;
+mod minitray;
 mod native_host;
 mod settings;
 mod torrent;
@@ -51,13 +52,15 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", "Open SwiftDL", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit SwiftDL", true, None::<&str>)?;
     let nolimit = tauri::menu::CheckMenuItem::with_id(app, "nolimit", "Ignore speed limit", true, false, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open, &nolimit, &PredefinedMenuItem::separator(app)?, &quit])?;
+    let windows_item = MenuItem::with_id(app, "windows", "Show download windows", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&open, &windows_item, &nolimit, &PredefinedMenuItem::separator(app)?, &quit])?;
     let mut tray = TrayIconBuilder::with_id("main").tooltip("SwiftDL").menu(&menu).show_menu_on_left_click(false);
     if let Some(icon) = app.default_window_icon() {
         tray = tray.icon(icon.clone());
     }
     tray.on_menu_event(|app, event| match event.id().as_ref() {
         "open" => show_main_window(app),
+        "windows" => windows::restore_all(app),
         "nolimit" => {
             app.state::<Arc<DownloadManager>>().toggle_limit();
         }
@@ -65,7 +68,8 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
             app.state::<Arc<DownloadManager>>().save();
             app.exit(0);
         }
-        _ => {}
+        // Also the menus of the minimized downloads' own icons.
+        other => minitray::on_menu(app, other),
     })
     .on_tray_icon_event(|tray, event| {
         if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
@@ -217,6 +221,7 @@ fn main() {
             commands::show_main,
             commands::show_item,
             commands::fit_window,
+            commands::minimize_to_tray,
             commands::check_update,
             commands::open_log_folder,
             commands::app_info,

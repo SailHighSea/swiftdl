@@ -1,6 +1,6 @@
 //! Functions the UI calls through `invoke(...)`.
 
-use crate::manager::{AddRequest, DownloadManager, Incoming, Item, to_header_map};
+use crate::manager::{AddRequest, DownloadManager, Incoming, Item, Status, to_header_map};
 use crate::settings::Settings;
 use serde::Serialize;
 use std::path::PathBuf;
@@ -278,6 +278,13 @@ pub fn show_item(m: Mgr, id: u64) {
     use tauri::Emitter as _;
     crate::show_main_window(m.app_handle());
     let _ = m.app_handle().emit_to("main", "reveal", id);
+}
+
+/// A download window's "Minimize to tray" button.
+#[tauri::command]
+pub fn minimize_to_tray(m: Mgr, window: tauri::WebviewWindow) -> Result<(), String> {
+    let running = m.download_of(window.label()).and_then(|id| m.item(id)).filter(|i| matches!(i.status, Status::Downloading | Status::Queued));
+    crate::windows::to_tray(&window, running.as_ref()).map_err(|e| e.to_string())
 }
 
 /// Makes a download's card window as tall as its card, keeping its bottom edge.
