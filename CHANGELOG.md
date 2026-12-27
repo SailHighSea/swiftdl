@@ -9,6 +9,8 @@ uses [Semantic Versioning](https://semver.org/).
 ### Fixed
 - Extension downloads no longer fail on Linux when a site's cookies are large.
 - Videos with very long titles keep their file extension, so they can be joined.
+- The New download window keeps "Embed in video" on one line, and drops "Reading the page" once the video's details
+  are in.
 - Dev builds made after a stable release are numbered for the next version, so the updater offers them.
 
 ### Changed

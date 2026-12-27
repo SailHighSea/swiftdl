@@ -479,6 +479,8 @@ async function mediaView(token: number, inc: Incoming, settings: Settings, heade
     $("c-q").innerHTML = `<span class="err">${esc(String(e))}</span>`;
   } finally {
     clearInterval(statusTimer);
+    clearTimeout(slow);
+    $("c-first").hidden = true;
   }
   const add = async (start) => {
     const p = info && pick();

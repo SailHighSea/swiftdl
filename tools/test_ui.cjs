@@ -79,4 +79,8 @@ assert.equal(trackParts(speeds, [[0, 700, 1000]], 550).get(0).speed, 1000); // t
 // The logo is shipped from three places; they must stay the same drawing.
 const logos = ["app/icon.svg", "app/ui/public/logo.svg", "extension/logo.svg"].map((p) => require("fs").readFileSync(require("path").join(__dirname, "..", p), "utf8"));
 assert.equal(new Set(logos).size, 1);
+// The text-field style must not stretch the "Embed in video" checkbox, and the
+// slow-page note goes once the video's details are in.
+assert.match(fs.readFileSync("app/ui/src/download.css", "utf8"), /\.kv \.v input:where\(:not\(\[type="checkbox"\]\)\) \{ width: 100%/);
+assert.match(fs.readFileSync("app/ui/src/download.ts", "utf8"), /clearTimeout\(slow\);\s+\$\("c-first"\)\.hidden = true;/);
 console.log("UI tests passed");
