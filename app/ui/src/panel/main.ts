@@ -316,6 +316,7 @@ function describe(it: Item): [string, string, string] {
       return [what, it.speed > 0 && !finishing ? speed(it.speed) : "", isFinite(left) && left > 0 ? `${dur(left)} left` : ""];
     }
     case "queued": {
+      if (it.note) return [it.note, size, ""];
       const at = settings()?.startAt || 0;
       return [at > Date.now() ? `Starts ${new Date(at).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}` : `Waiting, number ${queuePos(it)} in line`, size, ""];
     }

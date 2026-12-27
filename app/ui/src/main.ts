@@ -250,7 +250,7 @@ function updateRow(el: RowEl, it: Item) {
   el.classList.toggle("sel", state.sel.has(it.id));
   el.classList.toggle("multi", state.sel.size > 1 && state.sel.has(it.id));
   const running = it.status === "downloading";
-  set(el, 0, `<span class="r-type" data-glyph="${esc(typeGlyph(it.category))}" style="--c:${cat(it).color}" title="${esc(it.category)}">${icon(cat(it).icon)}</span><span class="r-name" title="${esc(it.filename)}">${esc(it.filename)}</span>${isMissing(it, missingIds) ? `<span class="r-missing">Missing file</span>` : ""}${it.status === "error" ? `<span class="r-err" title="${esc(it.error || "Failed")}">${esc(it.error || "Failed")}</span>` : ""}`);
+  set(el, 0, `<span class="r-type" data-glyph="${esc(typeGlyph(it.category))}" style="--c:${cat(it).color}" title="${esc(it.category)}">${icon(cat(it).icon)}</span><span class="r-name" title="${esc(it.filename)}">${esc(it.filename)}</span>${isMissing(it, missingIds) ? `<span class="r-missing">Missing file</span>` : ""}${it.status === "error" ? `<span class="r-err" title="${esc(it.error || "Failed")}">${esc(it.error || "Failed")}</span>` : it.status === "queued" && it.note ? `<span class="r-err" title="${esc(it.note)}">${esc(it.note)}</span>` : ""}`);
   set(el, 1, bytes(it.size));
   el._c[1].title = it.size && it.status !== "completed" ? `${bytes(it.downloaded)} of ${bytes(it.size)}` : "";
   set(el, 2, progress(it));

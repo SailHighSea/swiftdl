@@ -87,6 +87,44 @@ pub struct Item {
     /// The finished file matched `checksum`.
     #[serde(default)]
     pub verified: bool,
+    /// This download's own speed limit in KB/s; 0 for none.
+    #[serde(default)]
+    pub limit_kib: u64,
+    #[serde(default)]
+    pub when_done: WhenDone,
+}
+
+/// What to do when this one download finishes (its window's "When done" tab).
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct WhenDone {
+    /// Close its window instead of showing "Download complete".
+    pub quiet: bool,
+    pub open_file: bool,
+    pub open_folder: bool,
+    /// Unpack an archive; `None` follows Settings.
+    pub unpack: Option<bool>,
+    /// Then, once nothing else is downloading: "close", "sleep" or
+    /// "shutdown"; empty or "nothing" leaves it to Settings.
+    pub then: String,
+}
+
+fn site_of(url: &str) -> String {
+    url::Url::parse(url).ok().and_then(|u| u.host_str().map(str::to_lowercase)).unwrap_or_default()
+}
+
+/// The action to run now that a download has stopped. A download's own wish
+/// waits until nothing else is running or queued, and is dropped unless the
+/// last one to stop finished: a pause or failure must not shut the PC down.
+fn after_all(completed: bool, idle: bool, own: &mut Option<String>, setting: &mut String) -> Option<String> {
+    if !idle {
+        return None;
+    }
+    let own = own.take();
+    if !completed {
+        return None;
+    }
+    own.or_else(|| (setting != "nothing").then(|| std::mem::replace(setting, "nothing".into())))
 }
 
 /// A download sent by the browser extension, waiting for the user to
@@ -201,12 +239,46 @@ pub struct AddRequest {
 }
 
 struct Running {
+    limiter: Arc<SpeedLimiter>,
     path: PathBuf,
     cancel: CancellationToken,
     progress: Arc<Progress>,
     last: (u64, Instant),
     speed: f64,
     note: crate::media::Note,
+}
+
+/// How long to wait before each automatic retry, in seconds.
+const RETRY_DELAYS: [u64; 5] = [5, 15, 30, 60, 120];
+
+/// A download that failed and is being tried again.
+struct Retry {
+    attempts: usize,
+    /// Bytes saved when it last failed.
+    downloaded: u64,
+    due: Instant,
+}
+
+impl Retry {
+    fn waiting(&self) -> bool {
+        self.due > Instant::now()
+    }
+}
+
+/// Whether a failed download is worth trying again: the attempt's number and
+/// the seconds to wait. The count starts over once an attempt has saved more.
+/// Failures that need the user (the file or disk here, or a file that is gone)
+/// are left as they are.
+fn next_retry(before: Option<&Retry>, downloaded: u64, msg: &str) -> Option<(usize, u64)> {
+    const HOPELESS: [&str; 11] = [
+        "already exists", "no longer matches", "no longer allows resuming", "Saved progress could not be read",
+        "SHA-256", "not enough disk space", "os error 112", "returned 404", "got 404", "returned 410", "got 410",
+    ];
+    if HOPELESS.iter().any(|h| msg.contains(h)) {
+        return None;
+    }
+    let done = before.filter(|r| downloaded <= r.downloaded).map_or(0, |r| r.attempts);
+    RETRY_DELAYS.get(done).map(|secs| (done + 1, *secs))
 }
 
 struct Inner {
@@ -221,6 +293,9 @@ struct Inner {
     windows: HashMap<u64, String>,
     /// Plain-file downloads asked to ignore saved progress on their next start.
     restart: std::collections::HashSet<u64>,
+    retries: HashMap<u64, Retry>,
+    /// A finished download's "then" action, waiting for the others.
+    then: Option<String>,
     next_id: u64,
     dirty: bool,
 }
@@ -270,6 +345,8 @@ impl DownloadManager {
                 next_confirm: 1,
                 windows: HashMap::new(),
                 restart: std::collections::HashSet::new(),
+                retries: HashMap::new(),
+                then: None,
                 next_id,
                 dirty: false,
             }),
@@ -311,8 +388,11 @@ impl DownloadManager {
             let mut g = self.inner.lock().unwrap();
             let id = g.next_id;
             g.next_id += 1;
+            let limit_kib = g.settings.site_limits.get(&site_of(&req.url)).copied().unwrap_or(0);
             g.items.push(Item {
                 id,
+                limit_kib,
+                when_done: WhenDone::default(),
                 url: req.url,
                 filename: path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or(filename.clone()),
                 category: if req.torrent_files.is_some() { "Torrents".into() } else { category.clone() },
@@ -357,6 +437,8 @@ impl DownloadManager {
                     r.cancel.cancel(); // the task marks it paused when it stops
                 } else if let Some(item) = g.items.iter_mut().find(|i| i.id == *id && i.status == Status::Queued) {
                     item.status = Status::Paused;
+                    item.note = None;
+                    g.retries.remove(id);
                 }
             }
         }
@@ -366,10 +448,14 @@ impl DownloadManager {
     pub fn resume(self: &Arc<Self>, ids: &[u64]) {
         {
             let mut g = self.inner.lock().unwrap();
-            for item in g.items.iter_mut().filter(|i| ids.contains(&i.id)) {
-                if matches!(item.status, Status::Paused | Status::Error) {
+            let Inner { items, retries, .. } = &mut *g;
+            for item in items.iter_mut().filter(|i| ids.contains(&i.id)) {
+                // Also "retry now" for one waiting to be tried again.
+                if matches!(item.status, Status::Paused | Status::Error) || (item.status == Status::Queued && retries.contains_key(&item.id)) {
                     item.status = Status::Queued;
                     item.error = None;
+                    item.note = None;
+                    retries.remove(&item.id);
                 }
             }
         }
@@ -383,6 +469,9 @@ impl DownloadManager {
         {
             let mut g = self.inner.lock().unwrap();
             let marked = mark_restart(&mut g.items, ids);
+            for id in &marked {
+                g.retries.remove(id);
+            }
             g.restart.extend(marked);
         }
         self.changed();
@@ -393,6 +482,7 @@ impl DownloadManager {
         let removed: Vec<Item> = {
             let mut g = self.inner.lock().unwrap();
             for id in ids {
+                g.retries.remove(id);
                 if let Some(r) = g.running.get(id) {
                     r.cancel.cancel();
                 }
@@ -413,8 +503,34 @@ impl DownloadManager {
         self.changed();
     }
 
+    /// The download window's "Speed limit" and "When done" tabs.
+    pub fn set_options(self: &Arc<Self>, id: u64, limit_kib: u64, when_done: WhenDone, remember: bool) -> Result<(), String> {
+        // Keeps the arithmetic in range; far above any real connection.
+        let limit_kib = limit_kib.min(10_000_000);
+        {
+            let mut g = self.inner.lock().unwrap();
+            let item = g.items.iter_mut().find(|i| i.id == id).ok_or("Download not found.")?;
+            item.limit_kib = limit_kib;
+            item.when_done = when_done;
+            let site = site_of(&item.url);
+            if let Some(r) = g.running.get(&id) {
+                r.limiter.set_rate(limit_kib * 1024);
+            }
+            if remember && limit_kib > 0 && !site.is_empty() {
+                g.settings.site_limits.insert(site, limit_kib);
+            } else {
+                g.settings.site_limits.remove(&site);
+            }
+        }
+        self.changed();
+        self.save();
+        Ok(())
+    }
+
     pub fn set_settings(self: &Arc<Self>, mut settings: Settings) {
         settings.tidy();
+        // Set from download windows only; the Settings form doesn't carry them.
+        settings.site_limits = self.settings().site_limits;
         if settings.torrent_links != self.settings().torrent_links
             && let Err(e) = crate::torrent::set_handlers(settings.torrent_links) {
                 crate::applog::error(format!("could not change magnet and .torrent handlers: {e:#}"));
@@ -804,9 +920,9 @@ impl DownloadManager {
 
     /// Starts queued downloads until `max_concurrent` are running.
     fn schedule(self: &Arc<Self>) {
-        let to_start: Vec<(u64, Request, Kind, Arc<Progress>, crate::media::Note, CancellationToken)> = {
+        let to_start: Vec<(u64, Request, Kind, Arc<Progress>, crate::media::Note, CancellationToken, Arc<SpeedLimiter>)> = {
             let mut g = self.inner.lock().unwrap();
-            let Inner { items, running, settings, restart, .. } = &mut *g;
+            let Inner { items, running, settings, restart, retries, .. } = &mut *g;
             // A start time in the future holds the whole queue.
             let held = settings.start_at > now_ms() || !daily_window_open(&settings.daily_start, &settings.daily_end, chrono::Local::now().format("%H:%M").to_string().as_str());
             let free = if held { 0 } else { settings.max_concurrent.max(1).saturating_sub(running.len()) };
@@ -818,13 +934,14 @@ impl DownloadManager {
             items
                 .iter_mut()
                 .filter(|i| {
-                    if i.status != Status::Queued { return false; }
+                    if i.status != Status::Queued || retries.get(&i.id).is_some_and(Retry::waiting) { return false; }
                     claim_queue_slot(&mut active, &settings.queues, settings.max_concurrent, &i.queue)
                 })
                 .take(free)
                 .map(|item| {
                     let id = item.id;
                     item.status = Status::Downloading;
+                    item.note = None;
                     let req = Request {
                         url: item.url.clone(),
                         dest: item.path.clone(),
@@ -839,9 +956,11 @@ impl DownloadManager {
                     progress.total.store(item.size.unwrap_or(0), Ordering::Relaxed);
                     let cancel = CancellationToken::new();
                     let note = crate::media::Note::default();
+                    let limiter = Arc::new(SpeedLimiter::under(self.limiter.clone(), item.limit_kib * 1024));
                     running.insert(
                         id,
                         Running {
+                            limiter: limiter.clone(),
                             path: item.path.clone(),
                             cancel: cancel.clone(),
                             progress: progress.clone(),
@@ -856,15 +975,19 @@ impl DownloadManager {
                         (None, Some(format)) => Kind::Media(format.clone(), item.subtitles.clone()),
                         (None, None) => Kind::File,
                     };
-                    (id, req, kind, progress, note, cancel)
+                    (id, req, kind, progress, note, cancel, limiter)
                 })
                 .collect()
         };
         if to_start.is_empty() {
             return;
         }
-        self.open_progress_windows(&to_start.iter().map(|t| t.0).collect::<Vec<_>>());
-        for (id, req, kind, progress, note, cancel) in to_start {
+        let fresh: Vec<u64> = {
+            let g = self.inner.lock().unwrap();
+            to_start.iter().map(|t| t.0).filter(|id| !g.retries.contains_key(id)).collect()
+        };
+        self.open_progress_windows(&fresh);
+        for (id, req, kind, progress, note, cancel, limiter) in to_start {
             let this = self.clone();
             tauri::async_runtime::spawn(async move {
                 let check_note = note.clone();
@@ -902,9 +1025,9 @@ impl DownloadManager {
                             Ok(Some(direct)) => {
                                 req.url = direct.url;
                                 req.headers = Default::default();
-                                swiftdl_engine::run(&this.client, &req, progress, cancel, this.limiter.clone()).await
+                                swiftdl_engine::run(&this.client, &req, progress, cancel, limiter).await
                             }
-                            Ok(None) => swiftdl_engine::run(&this.client, &req, progress, cancel, this.limiter.clone()).await,
+                            Ok(None) => swiftdl_engine::run(&this.client, &req, progress, cancel, limiter).await,
                             Err(e) => Err(e),
                         }
                     }
@@ -920,12 +1043,15 @@ impl DownloadManager {
         let mut notify = None;
         let mut completed = false;
         let mut unpack: Option<PathBuf> = None;
+        let mut wait: Option<u64> = None;
+        let mut done: Option<(u64, WhenDone, Option<String>)> = None;
         {
             let mut g = self.inner.lock().unwrap();
             let running = g.running.remove(&id);
             let notify_enabled = g.settings.notify_on_complete;
             let extract_enabled = g.settings.extract_archives;
-            match g.items.iter_mut().find(|i| i.id == id) {
+            let Inner { items, retries, windows: g_windows, .. } = &mut *g;
+            match items.iter_mut().find(|i| i.id == id) {
                 None => {
                     // Removed while running: drop what it left behind.
                     if let Some(r) = &running {
@@ -946,10 +1072,13 @@ impl DownloadManager {
                     item.speed = 0.0;
                     item.connections = 0;
                     item.note = None;
+                    let before = retries.remove(&id);
                     match result {
                         Ok(Outcome::Completed) => {
                             completed = true;
-                            if extract_enabled && item.torrent_files.is_none() && crate::extract::is_archive(&item.filename) {
+                            let label = g_windows.get(&id).cloned();
+                            done = Some((id, item.when_done.clone(), label));
+                            if item.when_done.unpack.unwrap_or(extract_enabled) && item.torrent_files.is_none() && crate::extract::is_archive(&item.filename) {
                                 unpack = Some(item.path.clone());
                             }
                             item.status = Status::Completed;
@@ -965,14 +1094,26 @@ impl DownloadManager {
                         Ok(Outcome::Paused) => item.status = Status::Paused,
                         Err(e) => {
                             crate::applog::info(format!("download failed: {} ({}): {e:#}", item.filename, item.url));
-                            item.status = Status::Error;
-                            let plain = item.format.is_none() && item.torrent_files.is_none();
-                            item.error = Some(explain_error(&format!("{e:#}"), plain && item.downloaded > 0));
+                            let msg = format!("{e:#}");
+                            if let Some((attempts, secs)) = next_retry(before.as_ref(), item.downloaded, &msg) {
+                                item.status = Status::Queued;
+                                item.error = None;
+                                item.note = Some(format!("Retrying in {secs} s ({attempts} of {}): {msg}", RETRY_DELAYS.len()));
+                                retries.insert(id, Retry { attempts, downloaded: item.downloaded, due: Instant::now() + std::time::Duration::from_secs(secs) });
+                                wait = Some(secs);
+                            } else {
+                                item.status = Status::Error;
+                                let plain = item.format.is_none() && item.torrent_files.is_none();
+                                item.error = Some(explain_error(&msg, plain && item.downloaded > 0));
+                            }
                             crate::applog::line(&format!("download {} failed ({}): {e:#}", item.filename, item.url));
                         }
                     }
                 }
             }
+        }
+        if let Some((id, wishes, label)) = done {
+            self.do_when_done(id, &wishes, label);
         }
         if let Some(name) = notify {
             use tauri_plugin_notification::NotificationExt;
@@ -998,15 +1139,19 @@ impl DownloadManager {
         self.changed();
         self.save();
         self.schedule();
+        if let Some(secs) = wait {
+            let this = self.clone();
+            tauri::async_runtime::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_millis(secs * 1000 + 100)).await;
+                this.schedule();
+            });
+        }
         // "When all downloads finish": once nothing is running or waiting.
         let action = {
             let mut g = self.inner.lock().unwrap();
             let idle = g.running.is_empty() && !g.items.iter().any(|i| i.status == Status::Queued);
-            if completed && idle && g.settings.when_done != "nothing" {
-                Some(std::mem::replace(&mut g.settings.when_done, "nothing".into()))
-            } else {
-                None
-            }
+            let Inner { then, settings, .. } = &mut *g;
+            after_all(completed, idle, then, &mut settings.when_done)
         };
         if let Some(kind) = action {
             let settings = self.inner.lock().unwrap().settings.clone();
@@ -1014,6 +1159,29 @@ impl DownloadManager {
             self.save();
             self.power(&kind);
         }
+    }
+
+    /// The "When done" choices for one finished download.
+    fn do_when_done(&self, id: u64, wishes: &WhenDone, window: Option<String>) {
+        use tauri::Manager as _;
+        use tauri_plugin_opener::OpenerExt as _;
+        if matches!(wishes.then.as_str(), "close" | "sleep" | "shutdown") {
+            self.inner.lock().unwrap().then = Some(wishes.then.clone());
+        }
+        let Some(item) = self.item(id) else { return };
+        let path = item.path.to_string_lossy().into_owned();
+        if wishes.open_file
+            && let Err(e) = self.app.opener().open_path(path, None::<&str>) {
+                crate::applog::line(&format!("couldn't open {}: {e}", item.filename));
+            }
+        if wishes.open_folder
+            && let Err(e) = self.app.opener().reveal_item_in_dir(&item.path) {
+                crate::applog::line(&format!("couldn't show {}: {e}", item.filename));
+            }
+        if wishes.quiet
+            && let Some(w) = window.and_then(|label| self.app.get_webview_window(&label)) {
+                let _ = w.close();
+            }
     }
 
     /// Checks a finished file against the SHA-256 the user gave, if any.
@@ -1611,6 +1779,34 @@ mod link_refresh_tests {
     }
 
     #[test]
+    fn failed_downloads_are_retried_a_few_times() {
+        use super::{next_retry, Retry, RETRY_DELAYS};
+        let msg = "expected 206 for a range request, got 503 Service Unavailable";
+        let failed = |attempts, downloaded| Retry { attempts, downloaded, due: std::time::Instant::now() };
+        assert_eq!(next_retry(None, 100, msg), Some((1, 5)));
+        assert_eq!(next_retry(Some(&failed(1, 100)), 100, msg), Some((2, 15)));
+        assert_eq!(next_retry(Some(&failed(RETRY_DELAYS.len(), 100)), 100, msg), None, "gives up");
+        assert_eq!(next_retry(Some(&failed(RETRY_DELAYS.len(), 100)), 200, msg), Some((1, 5)), "progress starts the count over");
+        assert_eq!(next_retry(None, 0, "server returned 404 Not Found"), None);
+        assert_eq!(next_retry(None, 0, "A file already exists at the destination."), None);
+    }
+
+    #[test]
+    fn a_downloads_own_action_waits_for_the_others() {
+        use super::after_all;
+        let (mut own, mut setting) = (Some("sleep".to_string()), "nothing".to_string());
+        assert_eq!(after_all(true, false, &mut own, &mut setting), None, "others still running");
+        assert_eq!(after_all(true, true, &mut own, &mut setting).as_deref(), Some("sleep"));
+        assert_eq!(after_all(true, true, &mut own, &mut setting), None, "only once");
+        own = Some("shutdown".into());
+        assert_eq!(after_all(false, true, &mut own, &mut setting), None, "a pause or failure");
+        assert_eq!(own, None, "and it isn't kept for later");
+        setting = "close".into();
+        assert_eq!(after_all(true, true, &mut own, &mut setting).as_deref(), Some("close"));
+        assert_eq!(setting, "nothing");
+    }
+
+    #[test]
     fn explains_an_expired_link() {
         let e = super::explain_error("server returned 403 Forbidden", true);
         assert!(e.starts_with("The link may have expired"), "{e}");
@@ -1653,6 +1849,8 @@ mod files_exists_tests {
             checksum: None,
             mirrors: vec![],
             verified: false,
+            limit_kib: 0,
+            when_done: Default::default(),
         }
     }
 
@@ -1671,6 +1869,8 @@ mod files_exists_tests {
                     next_confirm: 1,
                     windows: HashMap::new(),
                     restart: Default::default(),
+                    retries: Default::default(),
+                    then: None,
                     next_id: 1,
                     dirty: false,
                 }),

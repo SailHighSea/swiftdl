@@ -133,6 +133,8 @@ pub struct Settings {
     pub update_interval_hours: u32,
     /// Version the user skipped. Empty = nothing skipped.
     pub skipped_update_version: String,
+    /// Speed limits (KB/s) remembered for sites, set from a download window.
+    pub site_limits: std::collections::BTreeMap<String, u64>,
     /// How the list is ordered: "date", "name" or "size".
     pub list_sort_by: String,
     /// Height of a row in the list: "compact", "normal" or "comfortable".
@@ -187,6 +189,7 @@ impl Default for Settings {
             debrid_token: String::new(),
             update_interval_hours: 12,
             skipped_update_version: String::new(),
+            site_limits: Default::default(),
             list_sort_by: "date".into(),
             row_height: "normal".into(),
         }

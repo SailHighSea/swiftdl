@@ -83,4 +83,7 @@ assert.equal(new Set(logos).size, 1);
 // slow-page note goes once the video's details are in.
 assert.match(fs.readFileSync("app/ui/src/download.css", "utf8"), /\.kv \.v input:where\(:not\(\[type="checkbox"\]\)\) \{ width: 100%/);
 assert.match(fs.readFileSync("app/ui/src/download.ts", "utf8"), /clearTimeout\(slow\);\s+\$\("c-first"\)\.hidden = true;/);
+assert.match(fs.readFileSync("app/ui/src/download.ts", "utf8"), /bytes\(e - s\)\.padStart\(8\)/); // each logged part shows its size
+// The download window's two per-download tabs save through one command.
+for (const want of [/"Speed limit"/, /"When done"/, /invoke\("set_options"/]) assert.match(fs.readFileSync("app/ui/src/download.ts", "utf8"), want);
 console.log("UI tests passed");

@@ -21,6 +21,8 @@ use tokio_util::sync::CancellationToken;
 /// handshake costs more than it saves below ~512 KiB.
 const MIN_SPLIT_HALF: u64 = 512 * 1024;
 const MAX_RETRIES: u32 = 8;
+/// The first wait after a refused or dropped part; it doubles from here.
+const BACKOFF_MS: u64 = if cfg!(test) { 1 } else { 250 };
 const SAVE_EVERY: Duration = Duration::from_secs(1);
 
 pub struct Request {
@@ -81,6 +83,10 @@ struct Table {
     segments: Vec<Arc<Segment>>,
     /// Segments before this index have been handed to a worker.
     next: usize,
+    /// Segments given back by a connection the server wouldn't serve.
+    returned: Vec<Arc<Segment>>,
+    /// Workers still looking for work.
+    active: usize,
 }
 
 impl Shared {
@@ -88,6 +94,11 @@ impl Shared {
     /// otherwise the back half of whichever segment has the most left.
     fn claim(&self) -> Option<Arc<Segment>> {
         let mut t = self.table.lock().unwrap();
+        while let Some(seg) = t.returned.pop() {
+            if seg.remaining() > 0 {
+                return Some(seg);
+            }
+        }
         while t.next < t.segments.len() {
             let seg = t.segments[t.next].clone();
             t.next += 1;
@@ -95,11 +106,27 @@ impl Shared {
                 return Some(seg);
             }
         }
-        let victim = t.segments.iter().max_by_key(|s| s.remaining())?.clone();
-        let stolen = Arc::new(victim.split(MIN_SPLIT_HALF)?);
+        let stolen = t.segments.iter().max_by_key(|s| s.remaining()).and_then(|s| s.split(MIN_SPLIT_HALF));
+        let Some(stolen) = stolen.map(Arc::new) else {
+            t.active -= 1; // nothing left for this worker
+            return None;
+        };
         t.segments.push(stolen.clone());
         t.next = t.segments.len();
         Some(stolen)
+    }
+
+    /// Some servers allow only so many connections and refuse the rest. A
+    /// refused worker bows out while others are receiving, leaving its segment
+    /// for them; `false` when nothing else is getting through.
+    fn give_up(&self, seg: &Arc<Segment>) -> bool {
+        let mut t = self.table.lock().unwrap();
+        if t.active < 2 || self.progress.connections.load(Ordering::Relaxed) == 0 {
+            return false;
+        }
+        t.active -= 1;
+        t.returned.push(seg.clone());
+        true
     }
 
     fn remaining_ranges(&self) -> Vec<(u64, u64)> {
@@ -253,6 +280,8 @@ async fn download_segmented(
         table: Mutex::new(Table {
             segments: ranges.into_iter().map(|(p, e)| Arc::new(Segment::new(p, e))).collect(),
             next: 0,
+            returned: vec![],
+            active: req.connections.max(1),
         }),
         progress: progress.clone(),
         limiter,
@@ -342,7 +371,9 @@ async fn usable_mirrors(client: &Client, req: &Request, size: u64) -> Vec<String
 /// steal half of someone else's), until there is nothing worth taking.
 async fn worker(shared: Arc<Shared>, id: usize) -> Result<()> {
     while let Some(seg) = shared.claim() {
-        download_segment(&shared, &seg, id).await?;
+        if let Err(e) = download_segment(&shared, &seg, id).await {
+            return if shared.give_up(&seg) { Ok(()) } else { Err(e) };
+        }
     }
     Ok(())
 }
@@ -380,7 +411,7 @@ async fn download_segment(shared: &Shared, seg: &Segment, id: usize) -> Result<(
                 }
             }
         }
-        let backoff = Duration::from_millis(250 * 2u64.pow(failures.min(5)));
+        let backoff = Duration::from_millis(BACKOFF_MS * 2u64.pow(failures.min(5)));
         tokio::time::sleep(backoff).await;
     }
 }
@@ -728,6 +759,53 @@ mod mirror_tests {
         assert!(ha.load(Ordering::Relaxed) > 1 && hb.load(Ordering::Relaxed) > 1, "both good mirrors carried parts");
         assert_eq!(hc.load(Ordering::Relaxed), 1, "a mirror with the wrong size is only asked once, for the check");
     }
+    /// Serves one range at a time and refuses the others, like a file host
+    /// that limits connections.
+    fn serve_one_at_a_time(data: Arc<Vec<u8>>) -> String {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let busy = Arc::new(AtomicUsize::new(0));
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let (data, busy) = (data.clone(), busy.clone());
+                std::thread::spawn(move || {
+                    let mut s = stream;
+                    let mut buf = [0u8; 2048];
+                    let n = s.read(&mut buf).unwrap_or(0);
+                    let head = String::from_utf8_lossy(&buf[..n]).to_lowercase();
+                    let range = head.lines().find_map(|l| l.strip_prefix("range: bytes=")).unwrap_or("0-0");
+                    let (a, b) = range.trim().split_once('-').unwrap_or(("0", "0"));
+                    let (a, b): (usize, usize) = (a.parse().unwrap_or(0), b.parse().unwrap_or(0));
+                    let end = b.min(data.len() - 1);
+                    let probe = end == 0;
+                    if !probe && busy.compare_exchange(0, 1, Ordering::SeqCst, Ordering::SeqCst).is_err() {
+                        let _ = s.write_all(b"HTTP/1.1 429 Too Many Requests\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                        return;
+                    }
+                    let body = &data[a.min(end)..=end];
+                    let _ = s.write_all(format!("HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {a}-{end}/{}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", data.len(), body.len()).as_bytes());
+                    let _ = s.write_all(&body[..body.len() / 2]);
+                    // Long enough for the refused connections to run out of tries.
+                    if !probe {
+                        std::thread::sleep(std::time::Duration::from_millis(600));
+                    }
+                    let _ = s.write_all(&body[body.len() / 2..]);
+                    if !probe {
+                        busy.store(0, Ordering::SeqCst);
+                    }
+                });
+            }
+        });
+        format!("http://127.0.0.1:{port}/file.bin")
+    }
+
+    #[tokio::test]
+    async fn finishes_when_the_server_allows_only_one_connection() {
+        let data: Arc<Vec<u8>> = Arc::new((0..4_000_000u32).map(|i| (i % 251) as u8).collect());
+        let got = download(vec![serve_one_at_a_time(data.clone())], "one").await;
+        assert!(got == *data, "the file must come out byte for byte");
+    }
+
     #[tokio::test]
     async fn completion_does_not_overwrite_an_existing_file() {
         let data: Arc<Vec<u8>> = Arc::new(vec![42; 10000]);

@@ -371,7 +371,7 @@ function render() {
   const preparing = running && !!it.note && !it.downloaded;
   const eta = running && it.speed > 0 && it.size ? (it.size - it.downloaded) / it.speed : 0;
   put($("w-title"), !running ? (it.status === "queued" ? "Waiting in line" : "Paused") : finishing ? "Finishing…" : it.speed > 0 ? speed(it.speed) : "Starting…");
-  put($("p-sub"), preparing ? it.note! : finishing ? it.note || amount : [amount, eta ? `${dur(eta)} left` : "", media && it.note ? it.note : ""].filter(Boolean).join(" · "));
+  put($("p-sub"), preparing || (it.status === "queued" && it.note) ? it.note! : finishing ? it.note || amount : [amount, eta ? `${dur(eta)} left` : "", media && it.note ? it.note : ""].filter(Boolean).join(" · "));
   const box = view.querySelector(".filebox")!;
   box.classList.toggle("paused", !running);
   box.classList.toggle("indet", running && !it.size);

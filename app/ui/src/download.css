@@ -124,3 +124,13 @@ button.t-pr:hover { background: var(--btn-bg); color: var(--text); }
 .kv .v input:focus { outline: none; box-shadow: inset 0 0 0 1px var(--accent); }
 .kv .v input::placeholder { color: var(--faint); }
 .kv .v input.bad { box-shadow: inset 0 0 0 1px var(--red); }
+
+/* The progress window's Status, Speed limit and When done tabs. */
+.tabs { display: flex; gap: 4px; margin-top: 12px; border-bottom: 1px solid var(--border); }
+.tabs button { min-height: 44px; padding: 0 12px; background: none; border: 0; border-bottom: 2px solid transparent; font: inherit; color: var(--muted); }
+.tabs button.on { color: var(--text); border-bottom-color: var(--accent); }
+.o-pane { display: flex; flex-direction: column; gap: 6px; min-height: 170px; padding-top: 8px; }
+.o-pane .check { min-height: 28px; }
+.o-row { display: flex; align-items: center; gap: 8px; min-height: 30px; }
+.o-row input { width: 110px; height: 28px; padding: 0 8px; border: 0; border-radius: 6px; background: var(--btn-bg); color: var(--text); font: inherit; }
+.o-row select { height: 28px; }

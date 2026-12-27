@@ -178,6 +178,11 @@ pub fn set_settings(m: Mgr, settings: Settings) {
 }
 
 #[tauri::command]
+pub fn set_options(m: Mgr, id: u64, limit_kib: u64, when_done: crate::manager::WhenDone, remember: bool) -> Result<(), String> {
+    m.set_options(id, limit_kib, when_done, remember)
+}
+
+#[tauri::command]
 pub fn set_skipped_update_version(m: Mgr, version: String) {
     m.set_skipped_update_version(version);
 }

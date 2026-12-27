@@ -645,6 +645,9 @@ async function torrentView(token: number, inc: Incoming, settings: Settings, hea
 let current: Item | null = null, details = false, armedTimer = 0, unlisten: (() => void) | null = null;
 async function progressView(id: number) {
   current = await invoke("get_item", { id });
+  settings = await invoke("get_state").then((s) => s.settings).catch(() => null);
+  extractDefault = !!settings?.extractArchives;
+  remember = !!settings?.siteLimits?.[host(current.url).toLowerCase()];
   render();
   unlisten?.();
   unlisten = await listen("downloads", (e) => {
@@ -656,6 +659,43 @@ async function progressView(id: number) {
 }
 
 let layout = "", partSpeeds: PartSpeeds = new Map();
+
+// ---------- the Speed limit and When done tabs ----------
+let tab: "status" | "speed" | "done" = "status";
+let settings: Settings | null = null, extractDefault = false, remember = false;
+const LIMITS: [number, string][] = [[256, "256 KB/s"], [1024, "1 MB/s"], [5120, "5 MB/s"]];
+const noWishes = () => ({ quiet: false, openFile: false, openFolder: false, unpack: null, then: "nothing" });
+const check = (id: string, label: string, on: boolean) => `<label class="check"><input type="checkbox" id="${id}" ${on ? "checked" : ""}> ${label}</label>`;
+function speedPane(it: Item) {
+  return `${check("o-limit", "Limit this download", !!it.limitKib)}
+    <div class="o-row"><label class="muted" for="o-kib">Maximum</label><input type="number" id="o-kib" min="1" step="1" value="${it.limitKib || 500}"><span>KB/s</span></div>
+    <div class="o-row">${LIMITS.map(([kib, label]) => `<button class="btn sm" data-a="preset" data-kib="${kib}">${label}</button>`).join("")}</div>
+    ${check("o-remember", "Remember for this site", remember)}`;
+}
+function donePane(it: Item) {
+  const w = it.whenDone || noWishes();
+  const archive = !Array.isArray(it.torrentFiles) && /\.(tar\.gz|tgz|tar|zip|7z)$/i.test(it.filename);
+  return `${check("o-show", `Show "Download complete"`, !w.quiet)}${check("o-file", "Open the file", w.openFile)}${check("o-folder", "Open its folder", w.openFolder)}
+    ${archive ? check("o-unpack", "Unpack the archive", w.unpack ?? extractDefault) : ""}
+    <div class="o-row"><label class="muted" for="o-then">Then</label><select id="o-then">${[["nothing", "Do nothing"], ["close", "Exit SwiftDL"], ["sleep", "Sleep"], ["shutdown", "Shut down"]]
+      .map(([v, label]) => `<option value="${v}" ${(w.then || "nothing") === v ? "selected" : ""}>${label}</option>`).join("")}</select></div>`;
+}
+// Saved as soon as something changes; only the open tab's fields are read.
+function saveOptions() {
+  const it = current;
+  if (!it) return;
+  const on = (id: string) => ($(id) as HTMLInputElement | null)?.checked;
+  if ($("o-limit")) {
+    it.limitKib = on("o-limit") ? Math.max(1, Math.round(Number($("o-kib").value)) || 500) : 0;
+    remember = !!on("o-remember") && it.limitKib > 0;
+  }
+  if ($("o-then")) {
+    it.whenDone = { quiet: !on("o-show"), openFile: !!on("o-file"), openFolder: !!on("o-folder"), unpack: on("o-unpack") ?? it.whenDone?.unpack ?? null, then: $("o-then").value };
+  }
+  invoke("set_options", { id: it.id, limitKib: it.limitKib || 0, whenDone: it.whenDone || noWishes(), remember }).catch(() => {});
+  render();
+}
+view.addEventListener("change", (e) => { if ((e.target as HTMLElement).id.startsWith("o-")) saveOptions(); });
 function render() {
   const it = current;
   if (!it) return;
@@ -669,10 +709,14 @@ function render() {
   const paused = state === "paused";
   const torrent = Array.isArray(it.torrentFiles);
   const media = !!it.format || torrent;
-  const showDetails = details && !media && (state === "run" || state === "paused");
+  // Only plain files go through the downloader that can hold to a limit.
+  const tabbed = state === "run" || state === "paused";
+  const limitable = !media && !/^ftps?:/i.test(it.url);
+  const shownTab = !tabbed || (tab === "speed" && !limitable) ? "status" : tab;
+  const showDetails = details && !media && tabbed && shownTab === "status";
   // The Terminal themes show the parts as a live log instead of a table.
   const term = !!document.documentElement.dataset.term;
-  const key = `${state}:${showDetails}:${term}`;
+  const key = `${state}:${showDetails}:${term}:${shownTab}`;
   if (layout !== key) {
     layout = key;
     const buttons = {
@@ -686,12 +730,14 @@ function render() {
       <div class="p-top"><span id="p-left"></span><span class="p-pct" id="p-pct"></span></div>
       <div class="segbar" id="p-bar"></div>
       <div class="p-meta" id="p-right"></div>
-      <div class="kv" id="p-kv"></div>
+      ${!tabbed ? "" : `<div class="tabs" role="tablist">${[["status", "Status"], ...(limitable ? [["speed", "Speed limit"]] : []), ["done", "When done"]]
+        .map(([v, label]) => `<button role="tab" aria-selected="${v === shownTab}" class="${v === shownTab ? "on" : ""}" data-a="tab" data-tab="${v}">${label}</button>`).join("")}</div>`}
+      ${shownTab === "status" ? `<div class="kv" id="p-kv"></div>` : `<div class="o-pane">${shownTab === "speed" ? speedPane(it) : donePane(it)}</div>`}
       ${!showDetails ? "" : term
         ? `<div class="conn plog"><div class="plog-cmd"><b>$</b> parts --watch</div><div class="cscroll" id="p-rows"></div><div class="plog-map" id="p-map" aria-hidden="true"></div></div>`
         : `<div class="conn"><div class="cscroll"><table class="ctable"><thead><tr><th>Part</th><th>Size</th><th>Received</th><th>Status</th></tr></thead><tbody id="p-rows"></tbody></table></div></div>`}
       <div class="d-foot">
-        ${!media && (state === "run" || state === "paused") ? `<button class="ghost-btn" data-a="details">${icon(showDetails ? "chevUp" : "chevDown")}${showDetails ? "Hide details" : "Show details"}</button>` : ""}
+        ${!media && tabbed && shownTab === "status" ? `<button class="ghost-btn" data-a="details">${icon(showDetails ? "chevUp" : "chevDown")}${showDetails ? "Hide details" : "Show details"}</button>` : ""}
         <span class="grow"></span>${buttons}
       </div>`;
   }
@@ -701,7 +747,7 @@ function render() {
   const finishing = state === "run" && !!it.size && it.downloaded >= it.size;
   const status = {
     run: [it.note || (finishing ? "Finishing…" : media ? (it.downloaded ? "Downloading" : "Starting…") : it.connections ? "Downloading" : "Connecting…"), "var(--accent)"],
-    paused: [it.status === "queued" ? "Waiting in queue" : "Paused", "var(--amber)"],
+    paused: [it.status === "queued" ? it.note || "Waiting in queue" : "Paused", "var(--amber)"],
     done: ["Completed", "var(--green)"],
     error: [it.error || "Failed", "var(--red)"],
   }[state];
@@ -712,7 +758,7 @@ function render() {
   const preparing = state === "run" && !!it.note && !it.downloaded;
   $("p-left").textContent = preparing ? "" : state === "done" ? bytes(it.size) : it.size ? `${bytes(it.downloaded)} of ${bytes(it.size)}` : bytes(it.downloaded);
   const conns = it.connections ? `${it.connections} connection${it.connections === 1 ? "" : "s"}` : "";
-  $("p-right").textContent = state === "run" && !finishing && !preparing ? [speed(it.speed), `${dur(eta)} left`, conns].filter(Boolean).join("   ·   ")
+  $("p-right").textContent = state === "run" && !finishing && !preparing ? [speed(it.speed), `${dur(eta)} left`, conns, it.limitKib && limitable ? "limited" : ""].filter(Boolean).join("   ·   ")
     : state === "done" ? `Finished ${whenFull(it.completedAt)}` : "";
   const bar = $("p-bar");
   bar.className = `segbar ${state} ${!it.size && state === "run" ? "indet" : ""}`;
@@ -721,7 +767,7 @@ function render() {
   const kv = row("Location", dir, "path") +
     (state === "done" ? "" : torrent ? row("Files", it.torrentFiles!.length ? `${it.torrentFiles!.length} selected` : "All") : media ? row("Quality", qualityLabel(it.format)) : row("Resume", it.resumable ? "Supported" : "Not supported by this server")) +
     row("Address", it.url);
-  if ($("p-kv").innerHTML !== kv) $("p-kv").innerHTML = kv;
+  if ($("p-kv") && $("p-kv").innerHTML !== kv) $("p-kv").innerHTML = kv;
 
   const segs = (it.segments || []).filter(([s, , e]) => e > s);
   partSpeeds = state === "run" ? trackParts(partSpeeds, segs, performance.now()) : new Map();
@@ -730,8 +776,8 @@ function render() {
     const part = ([s, p, e]: [number, number, number]) => Math.min(100, ((p - s) / (e - s)) * 100);
     $("p-rows").innerHTML = segs.map((seg, n) => {
       const [s, p, e] = seg, done = p >= e, rate = partSpeeds.get(s)?.speed || 0;
-      const note = done ? "done" : paused ? "hold" : rate ? speed(rate) : "recv";
-      return `<div class="${done ? "done" : ""}"><span>${`[${n + 1}]`.padEnd(4)}</span> <b aria-hidden="true">${textBar(part(seg), 28)}</b> ${`${Math.floor(part(seg))}%`.padStart(4)}  <span class="note">${note}</span></div>`;
+      const note = done ? "done" : paused ? "hold" : rate ? speed(rate) : p > s ? "recv" : "wait";
+      return `<div class="${done ? "done" : ""}"><span>${`[${n + 1}]`.padEnd(4)}</span> <b aria-hidden="true">${textBar(part(seg), 28)}</b> ${`${Math.floor(part(seg))}%`.padStart(4)}  ${bytes(e - s).padStart(8)}  <span class="note">${note}</span></div>`;
     }).join("") || `<div class="muted">Parts appear once the download starts.</div>`;
     // Each block is as wide as its part of the file.
     $("p-map").innerHTML = segs.map((seg) => `<i class="${seg[1] >= seg[2] ? "done" : ""}" style="flex-grow:${seg[2] - seg[0]};--got:${part(seg)}%"></i>`).join("");
@@ -757,6 +803,8 @@ view.addEventListener("click", async (e) => {
   const id = current.id;
   switch (b.dataset.a) {
     case "details": details = !details; render(); break;
+    case "tab": tab = b.dataset.tab as typeof tab; render(); break;
+    case "preset": $("o-kib").value = b.dataset.kib!; ($("o-limit") as HTMLInputElement).checked = true; saveOptions(); break;
     case "pause": invoke("pause", { ids: [id] }); break;
     case "resume": layout = ""; invoke("resume", { ids: [id] }); break;
     case "open": invoke("open_file", { id }); $("w-close").click(); break;

@@ -181,6 +181,8 @@ SwiftDL checks the file before downloading: its real name, size, type and whethe
 - **Lives in the tray** and starts with your computer. Close the window and downloads keep going.
 - **Progress on the taskbar button.**
 - **Tidy by default.** Files are sorted into Video, Music, Programs, Compressed and Documents folders.
+- **Per-download controls.** The download window can limit that one download's speed, and open, unpack, exit, sleep or shut down when it finishes.
+- **Retries by itself.** A failed download is tried again up to five times before it is marked failed.
 - **Find what went missing.** Finished downloads whose file was moved or deleted are tagged, and the Missing button shows only those.
 - **Rows as tall as you like.** Compact, Normal or Comfortable, in Settings.
 - **Theme, mode and material.** A terminal theme (default), a plain one, Panel (the single-panel window and corner download card of SwiftDL 0.7.0) or six classic ones; Auto, Light or Dark; and on Windows an Acrylic, Mica, Mica Alt or Solid window. Interface size from 90 to 150%.

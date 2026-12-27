@@ -10,7 +10,11 @@ import type { Category } from "./util";
 export type Status = "queued" | "downloading" | "paused" | "completed" | "error";
 export type Header = [string, string];
 
+/** A download window's "When done" tab. `unpack: null` follows Settings. */
+export interface WhenDone { quiet: boolean; openFile: boolean; openFolder: boolean; unpack: boolean | null; then: string }
 export interface Item {
+  limitKib?: number;
+  whenDone?: WhenDone;
   id: number;
   url: string;
   filename: string;
@@ -109,6 +113,7 @@ export interface Settings {
   updateIntervalHours: number;
   /** The release the user skipped; empty = none. */
   skippedUpdateVersion: string;
+  siteLimits?: Record<string, number>;
   /** How the list is ordered: "date", "name" or "size". */
   listSortBy: "date" | "name" | "size";
   /** "compact", "normal" or "comfortable". */
@@ -174,6 +179,7 @@ export interface Commands {
   set_url: [{ id: number; url: string }, void];
   download_next: [{ id: number }, boolean];
   set_queue: [{ id: number; queue: string }, void];
+  set_options: [{ id: number; limitKib: number; whenDone: WhenDone; remember: boolean }, void];
   add_metalink: [{ url: string }, [string, number]];
   grab_page: [{ url: string }, { url: string; name: string }[]];
   open_in_browser: [{ url: string }, void];

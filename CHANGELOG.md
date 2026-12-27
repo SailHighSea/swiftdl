@@ -7,6 +7,8 @@ uses [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Fixed
+- A download no longer fails when the server allows fewer connections than SwiftDL opens; it carries on with the ones
+  the server accepts.
 - Extension downloads no longer fail on Linux when a site's cookies are large.
 - Videos with very long titles keep their file extension, so they can be joined.
 - The New download window keeps "Embed in video" on one line, and drops "Reading the page" once the video's details
@@ -26,6 +28,12 @@ uses [Semantic Versioning](https://semver.org/).
   a map of where each part sits in the file.
 
 ### Added
+- The download window has "Speed limit" and "When done" tabs for that one download: a limit (which can be remembered for
+  the site), and whether to show "Download complete", open the file or folder, unpack it, or then exit, sleep or shut down.
+  The Panel theme's card doesn't have them.
+- The Terminal look's part log shows each part's size, and "wait" for a part that hasn't started.
+- A failed download tries again by itself, up to five times, waiting longer each time (5 seconds to 2 minutes). Progress
+  starts the count over. A missing file (404) or a problem with the file or disk here is left for you.
 - A Panel theme: the window and corner download card of upstream SwiftDL 0.7.0 (tabs, progress in parts, details in the
   row, bulk selection, Undo, search, link review), with this app's settings. The other themes are unchanged.
 - From upstream 0.6.8 and 0.7.0: pasted lists take FTP and magnet links, and progress windows no longer pop up for
