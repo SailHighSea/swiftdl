@@ -8,8 +8,8 @@
 
 The free, open-source download manager for Windows, macOS and Linux.
 
-[![Latest release](https://img.shields.io/github/v/release/harshsinghsv/swiftdl?style=flat-square&color=007aff&label=release)](https://github.com/harshsinghsv/swiftdl/releases/latest)
-[![CI](https://img.shields.io/github/actions/workflow/status/harshsinghsv/swiftdl/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/harshsinghsv/swiftdl/actions/workflows/ci.yml)
+[![Latest release](https://img.shields.io/github/v/release/SailHighSea/swiftdl?style=flat-square&color=007aff&label=release)](https://github.com/SailHighSea/swiftdl/releases/latest)
+[![CI](https://img.shields.io/github/actions/workflow/status/SailHighSea/swiftdl/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/SailHighSea/swiftdl/actions/workflows/ci.yml)
 [![Platforms](https://img.shields.io/badge/platforms-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-555?style=flat-square)](#download)
 [![Built with Rust and Tauri](https://img.shields.io/badge/built_with-Rust_%2B_Tauri-dea584?style=flat-square&logo=rust&logoColor=white)](#how-it-works)
 [![MIT license](https://img.shields.io/badge/license-MIT-f4c430?style=flat-square)](LICENSE)
@@ -23,7 +23,7 @@ The free, open-source download manager for Windows, macOS and Linux.
 <br />
 <br />
 
-<a href="https://github.com/harshsinghsv/swiftdl/releases/latest"><img src="https://img.shields.io/badge/Download_SwiftDL-18181b?style=for-the-badge" alt="Download SwiftDL" height="40" /></a>
+<a href="https://github.com/SailHighSea/swiftdl/releases/latest"><img src="https://img.shields.io/badge/Download_SwiftDL-18181b?style=for-the-badge" alt="Download SwiftDL" height="40" /></a>
 
 [Why SwiftDL](#your-browser-is-the-bottleneck) · [Download](#download) · [Features](#features) · [How it works](#how-it-works) · [Browser extension](#browser-extension) · [FAQ](#faq) · [Build from source](#build-from-source)
 
@@ -64,18 +64,20 @@ Everything lands in one place: live speed, every connection, queue, pause and re
 | **macOS** (Apple silicon and Intel) | `SwiftDL_*_macos-universal-portable.zip`, open `SwiftDL.app` (right-click, **Open**, the first time) |
 | **Linux** (needs WebKitGTK 4.1) | `SwiftDL_*_linux-x64-portable.tar.gz`, run `./SwiftDL` |
 
+macOS builds are paused for now; new releases carry Windows and Linux only, unless one was built with macOS by hand.
+
 On Windows, **Install and restart** updates a portable copy in its own folder and leaves `data` alone. On macOS and Linux, download the new portable archive and copy its files over the old ones.
 
 Settings > About checks for updates, sets how often SwiftDL looks and whether it offers dev builds. A skipped version stays quiet until the next one. Before updating itself, SwiftDL checks the download against the SHA256 digest GitHub publishes with it.
 
 **Installers** come with tagged releases: Windows `.exe` or `.msi` (per user, no admin rights needed), macOS `.dmg`, and Linux `.AppImage`, `.deb` or `.rpm`.
 
-Get them from the [Releases page](https://github.com/harshsinghsv/swiftdl/releases). Builds named like `v0.3.1-dev1` are pre-releases made from the `dev` branch.
+Get them from the [Releases page](https://github.com/SailHighSea/swiftdl/releases). Builds named like `v0.3.1-dev1` are pre-releases made from the `dev` branch.
 
 Then add the [browser extension](#browser-extension) (Firefox, Chrome, Edge, Brave or Vivaldi) so SwiftDL can catch your downloads.
 
 > [!NOTE]
-> The official source for SwiftDL is [github.com/harshsinghsv/swiftdl](https://github.com/harshsinghsv/swiftdl). Download installers only from its [Releases page](https://github.com/harshsinghsv/swiftdl/releases).
+> The official source for SwiftDL is [github.com/SailHighSea/swiftdl](https://github.com/SailHighSea/swiftdl). Download installers only from its [Releases page](https://github.com/SailHighSea/swiftdl/releases).
 
 Starting with v0.6.5, a `SHA256SUMS.txt` file is included for checking its downloads. On
 Windows, run `Get-FileHash .\SwiftDL_x.y.z_x64-setup.exe -Algorithm SHA256`
@@ -181,7 +183,7 @@ SwiftDL checks the file before downloading: its real name, size, type and whethe
 - **Tidy by default.** Files are sorted into Video, Music, Programs, Compressed and Documents folders.
 - **Find what went missing.** Finished downloads whose file was moved or deleted are tagged, and the Missing button shows only those.
 - **Rows as tall as you like.** Compact, Normal or Comfortable, in Settings.
-- **A terminal look** that follows your computer's light or dark setting, an interface size from 90 to 150%, and a few other themes in Settings.
+- **Theme, mode and material.** A terminal theme (default), a plain one, Panel (the single-panel window and corner download card of SwiftDL 0.7.0) or six classic ones; Auto, Light or Dark; and on Windows an Acrylic, Mica, Mica Alt or Solid window. Interface size from 90 to 150%.
 
 </td>
 </tr>
@@ -244,7 +246,7 @@ What it does:
 
 **Connect through a port:** where the browser can't use SwiftDL's helper, switch on **Remote control** in SwiftDL's Settings, then open the extension's popup, choose **Connect through a port instead** and enter the port and secret. SwiftDL must be running.
 
-Use that folder rather than a copy: it stays in place and is refreshed when SwiftDL updates. If you don't have the app installed, `swiftdl-extension.zip` on the [Releases page](https://github.com/harshsinghsv/swiftdl/releases) has the same files.
+Use that folder rather than a copy: it stays in place and is refreshed when SwiftDL updates. If you don't have the app installed, `swiftdl-extension.zip` on the [Releases page](https://github.com/SailHighSea/swiftdl/releases) has the same files.
 
 **Portable copy, or SwiftDL running as administrator?** The extension normally reaches SwiftDL through a helper that the installer registers with your browser. Where that isn't possible, turn on **Remote control** in SwiftDL's Settings and enter its port and secret under **Connect through a port instead** in the extension's popup.
 
@@ -305,7 +307,7 @@ Installed with an installer: use **Apps & features** on Windows (or remove the a
 You need [Rust](https://rustup.rs) and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your OS.
 
 ```bash
-git clone https://github.com/harshsinghsv/swiftdl
+git clone https://github.com/SailHighSea/swiftdl
 cd swiftdl
 cargo install tauri-cli --version "^2" --locked
 cargo test --workspace

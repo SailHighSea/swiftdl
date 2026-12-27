@@ -1,0 +1,23 @@
+/* A card with a picture for each theme; used by both layouts. */
+.looks { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.looks button { display: flex; flex-direction: column; gap: 6px; padding: 6px 6px 8px; border-radius: 9px; box-shadow: inset 0 0 0 1px var(--border-2); font-size: 12px; font-weight: 500; white-space: nowrap; }
+.looks button:hover { background: var(--hover); }
+.looks button.on { box-shadow: inset 0 0 0 2px var(--accent); }
+.looks .picture { display: flex; flex-direction: column; gap: 5px; height: 56px; padding: 6px 8px; border: 1px solid var(--border); text-align: left; }
+.looks .picture span { height: 14px; font: 11px/14px "Cascadia Mono", Consolas, monospace; }
+.looks .picture i { display: block; width: 80%; height: 6px; background: currentColor; }
+.looks .picture i + i { width: 55%; }
+/* The pictures of the themes on Settings, in the light or dark now shown. */
+:root { --look-default: #f3f3f5; --look-default-ink: #007aff; --look-terminal: #f4f1ea; --look-terminal-ink: #a84f00; }
+:root[data-theme="dark"] { --look-default: #101114; --look-default-ink: #0a84ff; --look-terminal: #101114; --look-terminal-ink: #ff8a1f; }
+.looks .of-default { border-radius: 8px; background: var(--look-default); color: var(--look-default-ink); }
+.looks .of-default i { border-radius: 4px; }
+.looks .of-terminal { background: var(--look-terminal); color: var(--look-terminal-ink); }
+.looks .of-flat98 { background: #c0c0c0; color: #000080; }
+.looks .of-win98 { background: linear-gradient(#000080 0 14px, #c0c0c0 14px); color: #000080; }
+.looks .of-system7 { background: #fff; color: #000; }
+.looks .of-platinum { border-radius: 3px; background: #ddd; color: #5a69ad; }
+.looks .of-cde { background: #aeb2c3; color: #5360a0; }
+.looks .of-gnome2 { border-radius: 3px; background: #ededeb; color: #4a90d9; }
+.looks .of-panel { border-radius: 8px; background: var(--look-default); color: var(--look-default-ink); }
+.looks .of-panel span { border-bottom: 1px solid currentColor; }

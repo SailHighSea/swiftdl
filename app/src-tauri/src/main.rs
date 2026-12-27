@@ -164,6 +164,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             commands::get_state,
             commands::set_zoom,
+            commands::set_material,
             commands::phone_link,
             commands::connect_phone,
             commands::restart_app,
@@ -213,6 +214,8 @@ fn main() {
             commands::confirm_info,
             commands::forget_confirm,
             commands::show_main,
+            commands::show_item,
+            commands::fit_window,
             commands::check_update,
             commands::open_log_folder,
             commands::app_info,

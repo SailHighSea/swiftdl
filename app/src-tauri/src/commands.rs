@@ -267,6 +267,20 @@ pub fn open_log_folder(m: Mgr) -> Result<(), String> {
     m.app_handle().opener().open_path(dir.to_string_lossy(), None::<&str>).map_err(|e| e.to_string())
 }
 
+/// "See in SwiftDL" on a download's card.
+#[tauri::command]
+pub fn show_item(m: Mgr, id: u64) {
+    use tauri::Emitter as _;
+    crate::show_main_window(m.app_handle());
+    let _ = m.app_handle().emit_to("main", "reveal", id);
+}
+
+/// Makes a download's card window as tall as its card, keeping its bottom edge.
+#[tauri::command]
+pub fn fit_window(window: tauri::WebviewWindow, height: f64) -> Result<(), String> {
+    crate::windows::fit(&window, height).map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub fn app_info() -> serde_json::Value {
     serde_json::json!({ "tag": crate::updater::current_tag(), "repo": crate::updater::REPO, "logFile": crate::applog::file() })
@@ -492,4 +506,25 @@ async fn install(m: &Mgr<'_>, tag: &str, include_dev: bool) -> anyhow::Result<()
     }
     m.app_handle().exit(0);
     Ok(())
+}
+
+/// The Windows backdrop behind the main window, tinted light or dark
+/// (`None` follows Windows).
+#[tauri::command]
+pub fn set_material(window: tauri::WebviewWindow, material: &str, dark: Option<bool>) -> Result<(), String> {
+    use tauri::window::{Effect, EffectsBuilder};
+    let effect = match material {
+        "solid" => None,
+        "acrylic" => Some(Effect::Acrylic),
+        "mica" => Some(Effect::Mica),
+        "micaalt" => Some(Effect::Tabbed),
+        _ => return Err(format!("unknown material: {material}")),
+    };
+    window.set_theme(dark.map(|dark| if dark { tauri::Theme::Dark } else { tauri::Theme::Light })).map_err(|e| e.to_string())?;
+    // One backdrop at a time: the old one would otherwise stay on top.
+    window.set_effects(None).map_err(|e| e.to_string())?;
+    match effect {
+        Some(effect) => window.set_effects(EffectsBuilder::new().effect(effect).build()).map_err(|e| e.to_string()),
+        None => Ok(()),
+    }
 }

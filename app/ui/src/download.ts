@@ -198,6 +198,12 @@ async function toolsPanel(box, status) {
 // chosen one becomes the download's format. "All formats" lets you pick the
 // video stream, audio stream and container yourself.
 const safeName = (s) => s.replace(/[<>:"/\\|?*\u0000-\u001f]+/g, " ").replace(/\s+/g, " ").trim().replace(/[. ]+$/, "").slice(0, 150) || "video";
+// The whole file name. Only the title is shortened, never the extension: ffmpeg
+// picks the output format from it, so a name cut mid-extension can't be joined.
+const safeFileName = (s: string, ext: string) => {
+  const [, stem, own] = s.trim().match(/^(.*)\.([a-z0-9]{2,4})$/i) || [null, s, ext];
+  return `${safeName(stem!)}.${own}`;
+};
 const fpsOf = (s) => (s.fps > 30.5 ? Math.round(s.fps) : "");
 const vLabel = (s) => [s.height ? `${s.height}p${fpsOf(s)}` : s.note || "video", s.videoCodec, s.kind === "both" && s.audioCodec ? `+ ${s.audioCodec}` : null, s.ext.toUpperCase(), s.size ? bytes(s.size) : null, `id ${s.id}`].filter(Boolean).join(" · ");
 const aLabel = (s) => [s.audioCodec || "audio", s.bitrate ? `${Math.round(s.bitrate)} kbps` : null, s.sampleRate ? `${+(s.sampleRate / 1000).toFixed(1)} kHz` : null, s.ext.toUpperCase(), s.size ? bytes(s.size) : null, `id ${s.id}`].filter(Boolean).join(" · ");
@@ -411,7 +417,7 @@ async function mediaView(token: number, inc: Incoming, settings: Settings, heade
     // so use the page's title that came with it from the browser.
     const isStream = /\.(m3u8|mpd)(?:$|[?#])/i.test(inc.url);
     const title = isStream && inc.filename ? inc.filename.replace(/\.[a-z0-9]{2,4}$/i, "") : info.title;
-    $("c-name").value = `${safeName(title)}.${info.qualities[0].ext}`;
+    $("c-name").value = safeFileName(`${title}.${info.qualities[0].ext}`, info.qualities[0].ext);
     $("c-qk").hidden = $("c-q").hidden = true;
     $("c-simple").hidden = false;
     if (legacy) {
@@ -475,9 +481,9 @@ async function mediaView(token: number, inc: Incoming, settings: Settings, heade
     clearInterval(statusTimer);
   }
   const add = async (start) => {
-    const filename = safeName($("c-name").value);
     const p = info && pick();
-    if (!filename || !p?.ok) return;
+    if (!p?.ok) return;
+    const filename = safeFileName($("c-name").value, p.ext);
     const id = await addDownload({ url: inc.url, filename, dir, headers, start, window: win?.label, format: p.format, subtitles: subs(), size: p.size ?? null });
     if (id == null) return;
     invoke("forget_confirm", { token });
@@ -769,8 +775,8 @@ view.addEventListener("click", async (e) => {
 });
 
 // Theme: the saved choice, and any change made in Settings while open.
-invoke("get_state").then((s) => window.setTheme(s.settings.theme)).catch(() => {});
-listen("settings", (e) => window.setTheme(e.payload.theme));
+invoke("get_state").then((s) => window.setTheme(s.settings)).catch(() => {});
+listen("settings", (e) => window.setTheme(e.payload));
 
 if (params.has("confirm")) confirmView(Number(params.get("confirm")));
 else if (params.has("id")) progressView(Number(params.get("id")));

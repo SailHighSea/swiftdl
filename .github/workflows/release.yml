@@ -7,6 +7,8 @@
 # tauri.conf.json as a draft, tagged v<version> at that commit; if that version
 # already has a release the run does nothing, so merges that don't bump the
 # version are harmless.
+# macOS is only built by a hand run with "Build macOS" ticked. With an existing
+# tag that already has a release, the files are added to that release.
 # Every push to dev builds portable copies and installers into a public pre-release named
 # like "SwiftDL v0.3.1-dev1" (the number counts up per version); tagged
 # releases are drafts to review.
@@ -25,6 +27,10 @@ on:
         description: Stable release of the app version, from the branch you run this on (no merge needed). A version that already has a release is left alone.
         type: boolean
         default: false
+      macos:
+        description: Build macOS too. Give an existing tag to add it to that release (the other platforms are rebuilt and replaced).
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -38,6 +44,9 @@ jobs:
       tag: ${{ steps.tag.outputs.tag }}
       dev: ${{ steps.tag.outputs.dev }}
       skip: ${{ steps.tag.outputs.skip }}
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    env:
+      MACOS: ${{ inputs.macos == true }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -67,6 +76,18 @@ jobs:
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "TAG=$tag" >> "$GITHUB_ENV"
+      - name: Platforms to build
+        id: matrix
+        run: |
+          entry() { printf '{"platform":"%s","label":"%s","build":"%s","installer":"%s"}' "$@"; }
+          list="$(entry windows-latest windows-x64 --no-bundle ""),$(entry windows-11-arm windows-arm64 --no-bundle "")"
+          list="$list,$(entry ubuntu-22.04 linux-x64 --no-bundle "")"
+          if [ "$MACOS" = true ]; then
+            target="--target universal-apple-darwin"
+            list="$list,$(entry macos-latest macos-universal "--bundles app $target" "$target")"
+          fi
+          matrix="{\"include\":[$list]}"
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
       - name: Release notes from CHANGELOG.md
         if: steps.tag.outputs.skip != 'true'
         run: |
@@ -81,7 +102,6 @@ jobs:
           ### Install (portable)
           Unzip anywhere and run it. Settings, downloads and tools stay in the `data` folder beside it.
           - **Windows:** `SwiftDL_*_windows-x64-portable.zip`, run `SwiftDL.exe` (Windows on ARM: `SwiftDL_*_windows-arm64-portable.zip`)
-          - **macOS:** `SwiftDL_*_macos-universal-portable.zip`, open `SwiftDL.app` (right-click, Open the first time)
           - **Linux:** `SwiftDL_*_linux-x64-portable.tar.gz`, run `./SwiftDL` (needs WebKitGTK 4.1)
           - **Browser extension:** open SwiftDL, then Settings, Browser. `swiftdl-extension.zip` (Chromium browsers) and `swiftdl-firefox.xpi` (Firefox) have the same files.
           EOF
@@ -89,15 +109,23 @@ jobs:
 
           ### Installers
           - **Windows:** `SwiftDL_*_x64-setup.exe` (no admin rights needed) or `.msi`; Windows on ARM: `SwiftDL_*_arm64-setup.exe`
-          - **macOS:** `SwiftDL_*_universal.dmg`
           - **Linux:** `.AppImage`, `.deb` or `.rpm`
           EOF
+          if [ "$MACOS" = true ]; then
+            sed -i -e '/run `SwiftDL.exe`/a - **macOS:** `SwiftDL_*_macos-universal-portable.zip`, open `SwiftDL.app` (right-click, Open the first time)' \
+              -e '/_x64-setup.exe/a - **macOS:** `SwiftDL_*_universal.dmg`' notes.md
+          fi
       - name: Create release
         id: release
         if: steps.tag.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          # A rebuild of a tag that has a release adds its files to that one.
+          if [ -n "${{ inputs.tag }}" ] && id=$(gh release view "$TAG" --json databaseId --jq .databaseId 2>/dev/null); then
+            echo "id=$id" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           # Take the id from the create response; listing releases right
           # after creating one can miss the new draft.
           # Tags are drafts to review; dev builds go out as pre-releases,
@@ -129,24 +157,7 @@ jobs:
     if: needs.create-release.outputs.skip != 'true'
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - platform: windows-latest
-            label: windows-x64
-            build: --no-bundle
-            installer: ""
-          - platform: windows-11-arm
-            label: windows-arm64
-            build: --no-bundle
-            installer: ""
-          - platform: macos-latest
-            label: macos-universal
-            build: --bundles app --target universal-apple-darwin
-            installer: --target universal-apple-darwin
-          - platform: ubuntu-22.04
-            label: linux-x64
-            build: --no-bundle
-            installer: ""
+      matrix: ${{ fromJSON(needs.create-release.outputs.matrix) }}
     runs-on: ${{ matrix.platform }}
     defaults:
       run:

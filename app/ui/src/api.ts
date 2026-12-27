@@ -57,7 +57,10 @@ export interface Settings {
   welcomeDone: boolean;
   showProgressWindow: boolean;
   closeToTray: boolean;
+  /** "terminal", "default", "panel" or a classic theme's name. */
+  look: string;
   theme: "system" | "light" | "dark" | string;
+  material: "acrylic" | "mica" | "micaalt" | "solid" | string;
   seedUntil: "stop" | "1" | "2" | "forever" | string;
   startWithSystem: boolean;
   /** Open magnet links and .torrent files with SwiftDL. */
@@ -204,6 +207,10 @@ export interface Commands {
   confirm_info: [{ token: number }, Incoming | null];
   forget_confirm: [{ token: number }, void];
   show_main: [void, void];
+  /** Opens the main window at one download. */
+  show_item: [{ id: number }, void];
+  /** Makes a download's card window as tall as the card needs. */
+  fit_window: [{ height: number }, void];
   check_update: [{ includeDev: boolean }, UpdateInfo | null];
   tools_status: [void, ToolsStatus];
   install_tools: [void, void];
@@ -220,6 +227,7 @@ export interface Events {
   downloads: Item[];
   settings: Settings;
   incoming: unknown;
+  reveal: number;
   "update-progress": { phase: "downloading" | "verifying" | "starting"; downloaded: number; total: number | null };
 }
 
@@ -247,7 +255,9 @@ interface TauriGlobal {
 declare global {
   interface Window {
     __TAURI__: TauriGlobal;
-    setTheme(theme: string): void;
+    setTheme(next: { look: string; theme: string; material: string }): void;
+    /** Loads the main window's page for a saved theme, if it isn't showing it. */
+    showLayout(look: string): void;
   }
 }
 

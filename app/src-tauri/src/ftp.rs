@@ -41,6 +41,14 @@ fn parse(url: &str) -> Result<Target> {
     })
 }
 
+/// The file name in an ftp:// address, safe to save under.
+pub fn file_name(url: &str) -> Option<String> {
+    let name = parse(url).ok()?.name;
+    let name: String = name.chars().map(|c| if "<>:\"/\\|?*".contains(c) || c.is_control() { '_' } else { c }).collect();
+    let name = name.trim().trim_end_matches('.');
+    (!name.is_empty()).then(|| name.to_string())
+}
+
 fn connect(t: &Target) -> Result<FtpStream> {
     use std::net::ToSocketAddrs;
     let addr = t.addr.to_socket_addrs().with_context(|| format!("couldn't find the server {}", t.addr))?.next().context("the server has no address")?;
@@ -132,6 +140,9 @@ mod tests {
         let a = parse("ftp://files.example.com/a.iso").unwrap();
         assert_eq!((a.addr.as_str(), a.user.as_str()), ("files.example.com:21", "anonymous"));
         assert!(parse("ftp://files.example.com/").is_err(), "a folder isn't a file");
+        assert_eq!(file_name("ftp://files.example.com/pub/My%20File.zip").as_deref(), Some("My File.zip"));
+        assert_eq!(file_name("ftp://files.example.com/..%5Cevil.exe").as_deref(), Some(".._evil.exe"));
+        assert_eq!(file_name("ftp://files.example.com/"), None);
     }
 
     /// `SWIFTDL_FTP_URL=ftp://... SWIFTDL_FTP_OUT=... cargo test live_ftp -- --ignored --nocapture`

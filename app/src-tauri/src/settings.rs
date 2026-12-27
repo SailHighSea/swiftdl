@@ -17,6 +17,9 @@ pub struct Category {
 }
 
 
+/// The classic themes; see `app/ui/src/themes.css`.
+const CLASSIC: [&str; 6] = ["flat98", "win98", "system7", "platinum", "cde", "gnome2"];
+
 const BUILT_IN: [(&str, &str); 6] = [
     ("Video", "mp4 mkv avi mov webm flv wmv m4v mpg mpeg 3gp ts"),
     ("Music", "mp3 wav flac aac ogg m4a opus wma"),
@@ -63,9 +66,14 @@ pub struct Settings {
     pub show_progress_window: bool,
     /// Closing the main window keeps SwiftDL running in the tray.
     pub close_to_tray: bool,
-    /// "system" (the default: the Terminal look, light or dark as the computer is),
-    /// "light", "dark" or another theme's name.
+    /// The theme: "terminal" (the default), "default", "panel" or a classic theme's name.
+    /// Empty only in settings saved before it existed (see `tidy_theme`).
+    #[serde(default)]
+    pub look: String,
+    /// The mode: "system" (the default), "light" or "dark".
     pub theme: String,
+    /// The Windows backdrop: "acrylic", "mica", "micaalt" or "solid".
+    pub material: String,
     /// After a torrent finishes: "stop", a share ratio such as "1" or "2",
     /// or "forever".
     pub seed_until: String,
@@ -148,7 +156,9 @@ impl Default for Settings {
             welcome_done: false,
             show_progress_window: true,
             close_to_tray: true,
+            look: "terminal".into(),
             theme: "system".into(),
+            material: "acrylic".into(),
             seed_until: "stop".into(),
             start_with_system: false,
             auto_update_check: true,
@@ -240,10 +250,28 @@ impl Settings {
         self.tidy_theme();
     }
 
-    /// "Terminal" used to be a choice of its own; "System" is that look now.
+    /// One value used to hold both the theme and the mode; splits it, and puts
+    /// right anything unknown.
     pub fn tidy_theme(&mut self) {
-        if self.theme == "terminal" {
+        if self.look.is_empty() {
+            let (look, mode) = match self.theme.as_str() {
+                "light" => ("default", "light"),
+                "dark" => ("default", "dark"),
+                "terminal-light" => ("terminal", "light"),
+                "terminal-dark" => ("terminal", "dark"),
+                other if CLASSIC.contains(&other) => (other, "system"),
+                _ => ("terminal", "system"),
+            };
+            (self.look, self.theme) = (look.to_string(), mode.to_string());
+        }
+        if !matches!(self.look.as_str(), "terminal" | "default" | "panel") && !CLASSIC.contains(&self.look.as_str()) {
+            self.look = "terminal".into();
+        }
+        if !matches!(self.theme.as_str(), "system" | "light" | "dark") {
             self.theme = "system".into();
+        }
+        if !matches!(self.material.as_str(), "acrylic" | "mica" | "micaalt" | "solid") {
+            self.material = "acrylic".into();
         }
     }
 
@@ -434,14 +462,34 @@ mod tests {
     }
 
     #[test]
-    fn terminal_choice_becomes_system() {
-        let mut s = Settings { theme: "terminal".into(), ..Settings::default() };
+    fn old_theme_choices_become_theme_and_mode() {
+        for (old, look, mode) in [
+            ("system", "terminal", "system"),
+            ("terminal", "terminal", "system"),
+            ("terminal-light", "terminal", "light"),
+            ("terminal-dark", "terminal", "dark"),
+            ("light", "default", "light"),
+            ("dark", "default", "dark"),
+            ("win98", "win98", "system"),
+            ("unknown", "terminal", "system"),
+        ] {
+            let mut s: Settings = serde_json::from_str(&format!(r#"{{"theme":"{old}"}}"#)).unwrap();
+            s.tidy();
+            assert_eq!((s.look.as_str(), s.theme.as_str(), s.material.as_str()), (look, mode, "acrylic"), "{old}");
+        }
+    }
+
+    #[test]
+    fn a_chosen_theme_mode_and_material_are_kept() {
+        let mut s = Settings { look: "terminal".into(), theme: "light".into(), material: "mica".into(), ..Settings::default() };
         s.tidy();
-        assert_eq!(s.theme, "system");
-        s.theme = "terminal-dark".into();
+        assert_eq!((s.look.as_str(), s.theme.as_str(), s.material.as_str()), ("terminal", "light", "mica"));
+        s.look = "panel".into();
         s.tidy();
-        assert_eq!(s.theme, "terminal-dark");
-        assert_eq!(Settings::default().theme, "system");
+        assert_eq!(s.look, "panel");
+        (s.look, s.theme, s.material) = ("x".into(), "x".into(), "x".into());
+        s.tidy();
+        assert_eq!((s.look.as_str(), s.theme.as_str(), s.material.as_str()), ("terminal", "system", "acrylic"));
     }
 
     #[test]

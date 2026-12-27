@@ -7,6 +7,8 @@ import { invoke, listen, currentWindow, $ } from "./api";
 import type { Item, Settings, IntegrationStatus, BrowserStatus, Incoming, ProbeInfo, Header, Status, Commands, UpdateInfo, PhoneLink } from "./api";
 import { icon, CATS, catOf, catDir, parts, bytes, speed, dur, when, esc, host, segBar, defaultCategories, isAbsolute, isMissing, rowAction, typeGlyph, textBar, textSpark, termState } from "./util";
 import type { Category } from "./util";
+import { buildPickers, appearanceOf, renderAppearance, onAppearance } from "./appearance";
+import type { Appearance } from "./appearance";
 
 const appWindow = currentWindow();
 const target = (e: Event) => e.target as HTMLElement;
@@ -1131,7 +1133,7 @@ function renderScale() { $("set-scale").querySelectorAll<HTMLElement>("[data-v]"
 $("set-scale").addEventListener("click", (e) => { const b = target(e).closest<HTMLElement>("[data-v]"); if (b) { setScale = Number(b.dataset.v); renderScale(); applyScale(setScale); } });
 function renderDebridProvider() { $("set-debrid-provider").querySelectorAll<HTMLElement>("[data-v]").forEach((b) => b.classList.toggle("on", b.dataset.v === setDebridProvider)); }
 $("set-debrid-provider").addEventListener("click", (e) => { const b = target(e).closest<HTMLElement>("[data-v]"); if (b) { setDebridProvider = b.dataset.v!; renderDebridProvider(); } });
-let setDir = "", setLimitKib = 0, setThemeChoice = "system", setSeed = "stop", setWhenDone = "nothing", setStartAt = 0;
+let setDir = "", setLimitKib = 0, setSeed = "stop", setWhenDone = "nothing", setStartAt = 0;
 function renderWhenDone() {
   $("set-whendone").querySelectorAll<HTMLElement>("[data-v]").forEach((b) => b.classList.toggle("on", b.dataset.v === setWhenDone));
 }
@@ -1166,32 +1168,22 @@ function renderSeed() {
   $("set-seed").querySelectorAll<HTMLElement>("[data-v]").forEach((b) => b.classList.toggle("on", b.dataset.v === setSeed));
 }
 $("set-seed").addEventListener("click", (e) => { const b = target(e).closest<HTMLElement>("[data-v]"); if (b) { setSeed = b.dataset.v!; renderSeed(); } });
-function renderThemeChoice() {
-  $("set-theme").querySelectorAll<HTMLElement>("[data-v]").forEach((b) => b.classList.toggle("on", b.dataset.v === setThemeChoice));
-}
-// The same choices in Settings and in the welcome dialog.
-const THEMES: [string, string][] = [
-  ["system", "System"], ["light", "Light"], ["dark", "Dark"],
-  ["terminal-light", "Terminal Light"], ["terminal-dark", "Terminal Dark"],
-  ["flat98", "Flat 98"], ["win98", "Win98"], ["system7", "Mac System 7"], ["platinum", "Mac Platinum"],
-  ["cde", "Linux CDE"], ["gnome2", "Linux GNOME 2"],
-];
-for (const id of ["set-theme", "welcome-theme"]) $(id).innerHTML = THEMES.map(([v, label]) => `<button type="button" data-v="${v}">${label}</button>`).join("");
-// Picking a theme previews it at once; Cancel puts the saved one back.
-$("set-theme").addEventListener("click", (e) => {
-  const b = target(e).closest<HTMLElement>("[data-v]");
-  if (!b) return;
-  setThemeChoice = b.dataset.v!;
-  renderThemeChoice();
-  window.setTheme(setThemeChoice);
+buildPickers();
+const savedAppearance = (): Appearance => appearanceOf(settings());
+// Picking previews it at once; Cancel puts the saved one back.
+let setAppearance: Appearance = { look: "terminal", theme: "system", material: "acrylic" };
+onAppearance("set", (key, value) => {
+  setAppearance[key] = value;
+  renderAppearance("set", setAppearance);
+  window.setTheme(setAppearance);
 });
-const restoreTheme = () => { window.setTheme(settings().theme); applyScale(settings().uiScale); applyRows(settings().rowHeight); };
+const restoreTheme = () => { window.setTheme(savedAppearance()); applyScale(settings().uiScale); applyRows(settings().rowHeight); };
 $("dlg-settings").addEventListener("cancel", restoreTheme); // Escape
 $("dlg-settings").addEventListener("close", () => { restoreTheme(); applyScale(state.settings?.uiScale); });
 function openSettings(tab = "general") {
   const s = settings();
-  setThemeChoice = s.theme || "system";
-  renderThemeChoice();
+  setAppearance = savedAppearance();
+  renderAppearance("set", setAppearance);
   setSeed = s.seedUntil || "stop";
   renderSeed();
   setWhenDone = s.whenDone || "nothing";
@@ -1467,6 +1459,7 @@ async function saveSettings(s: Settings) {
   try { state.settings = (await invoke("get_state")).settings; } catch { state.settings = s; }
   scheduleUpdateChecks();
   render();
+  window.showLayout(settings().look);
 }
 $("form-settings").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -1527,7 +1520,7 @@ $("form-settings").addEventListener("submit", async (e) => {
     debugLog: $("set-debuglog").checked,
     onboardingDismissed: settings().onboardingDismissed,
     welcomeDone: settings().welcomeDone,
-    theme: setThemeChoice,
+    ...setAppearance,
     seedUntil: setSeed,
     whenDone: setWhenDone,
     startAt: setStartAt,
@@ -1542,14 +1535,11 @@ $("form-settings").addEventListener("submit", async (e) => {
 });
 
 // ---------- welcome (first run) ----------
-function renderWelcomeTheme() {
-  $("welcome-theme").querySelectorAll<HTMLElement>("[data-v]").forEach((b) => b.classList.toggle("on", b.dataset.v === (settings().theme || "system")));
-}
-$("welcome-theme").addEventListener("click", async (e) => {
-  const b = target(e).closest<HTMLElement>("[data-v]");
-  if (!b) return;
-  window.setTheme(b.dataset.v!);
-  await saveSettings({ ...settings(), theme: b.dataset.v! });
+const renderWelcomeTheme = () => renderAppearance("welcome", savedAppearance());
+onAppearance("welcome", async (key, value) => {
+  const next = { ...savedAppearance(), [key]: value };
+  window.setTheme(next);
+  await saveSettings({ ...settings(), ...next });
   renderWelcomeTheme();
 });
 $("welcome-tools-go").onclick = async () => {
@@ -1829,7 +1819,8 @@ async function boot() {
   hydrate();
   const s = await invoke("get_state");
   state.settings = s.settings;
-  window.setTheme(s.settings.theme);
+  window.setTheme(s.settings);
+  window.showLayout(s.settings.look);
   applyScale(s.settings.uiScale);
   applyRows(s.settings.rowHeight);
   state.pending = s.pending;
@@ -1855,7 +1846,7 @@ async function boot() {
   scheduleUpdateChecks();
   await listen("downloads", (e) => { ingest(e.payload); });
   // A one-time setting finished (when-done fired, or the queue's start time came).
-  await listen("settings", (e) => { state.settings = e.payload; scheduleUpdateChecks(); if ($("dlg-settings").open) openSettings(); });
+  await listen("settings", (e) => { window.showLayout(e.payload.look); state.settings = e.payload; scheduleUpdateChecks(); if ($("dlg-settings").open) openSettings(); });
   await listen("incoming", () => invoke("get_state").then((s) => { state.pending.push(...s.pending); nextPending(); }));
   setInterval(() => {
     if (!state.items.some((i) => i.status === "downloading")) {

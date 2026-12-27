@@ -6,17 +6,28 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- Extension downloads no longer fail on Linux when a site's cookies are large.
+- Videos with very long titles keep their file extension, so they can be joined.
+
 ### Changed
+- macOS builds are off by default: releases carry Windows and Linux only, unless the Release workflow is run by hand
+  with "Build macOS" ticked.
 - The browser extension's video button and quality menu have a terminal look: a "$ download" prompt, square corners
   and an orange outline.
-- The System theme is now the Terminal look, following your computer's light or dark setting, and is the default. The
-  separate "Terminal" choice is gone. Light, Dark and the other themes stay.
+- Theme and mode are chosen apart: Theme (Terminal, the default; Default; or one of the six classic themes), picked
+  from a picture of each, and Mode (Auto, Light or Dark). Saved choices carry over.
 - In the Terminal look, the download window's details are a live log: a bar, percentage and speed for each part, and
   a map of where each part sits in the file.
 
 ### Added
+- A Panel theme: the window and corner download card of upstream SwiftDL 0.7.0 (tabs, progress in parts, details in the
+  row, bulk selection, Undo, search, link review), with this app's settings. The other themes are unchanged.
+- From upstream 0.6.8 and 0.7.0: pasted lists take FTP and magnet links, and progress windows no longer pop up for
+  every download of a batch or queue.
 - A Terminal theme with monospace type, square corners, block progress bars, text-character icons, an orange accent
-  and a link prompt under the list. Terminal Light and Terminal Dark hold it to one.
+  and a link prompt under the list.
+- On Windows, Settings has "Material": Acrylic (the default), Mica, Mica Alt or Solid behind the main window.
 - Settings has "Row height": Compact, Normal or Comfortable rows in the download list.
 - A new app icon: a white pixel arrow over an orange progress bar on a near-black square. The window, installer and
   browser extension use it too.
