@@ -11,6 +11,8 @@ uses [Semantic Versioning](https://semver.org/).
 - Videos with very long titles keep their file extension, so they can be joined.
 - The New download window keeps "Embed in video" on one line, and drops "Reading the page" once the video's details
   are in.
+- Firefox installs an add-on (.xpi) from a link again; the extension no longer catches it as a download. When SwiftDL
+  can't be reached, a file left to Firefox keeps its name.
 - Dev builds made after a stable release are numbered for the next version, so the updater offers them.
 
 ### Changed

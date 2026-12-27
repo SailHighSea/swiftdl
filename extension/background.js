@@ -298,6 +298,8 @@ async function fileResponse(r) {
   const header = (name) => r.responseHeaders?.find((h) => h.name.toLowerCase() === name)?.value || "";
   const disposition = header("content-disposition");
   const type = header("content-type").split(";")[0].trim().toLowerCase();
+  // An add-on is for Firefox to install, not a file to save.
+  if (type === "application/x-xpinstall") return {};
   const saved = /^\s*attachment/i.test(disposition) || (type.startsWith("application/") && !SHOWN.test(type));
   if (!saved) return {};
   const item = {
@@ -360,7 +362,11 @@ async function handOver(item, post) {
     }
     browserOnce.set(url.split("#")[0], Date.now() + 60000);
     try {
-      await chrome.downloads.download({ url });
+      // Firefox names a download started here after the end of the address
+      // (often a random id), so pass the real name when it's known.
+      const name = String(filename || "").split(/[\\/]/).pop();
+      if (name) await chrome.downloads.download({ url, filename: name }).catch(() => chrome.downloads.download({ url }));
+      else await chrome.downloads.download({ url });
       await chrome.storage.local.set({ lastHandoff: { status: "browser", at: Date.now() } }).catch(() => {});
     } catch {
       await chrome.storage.local.set({ lastHandoff: { status: "failed", at: Date.now() } }).catch(() => {});

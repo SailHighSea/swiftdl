@@ -56,5 +56,15 @@ vm.runInContext(fs.readFileSync("extension/background.js", "utf8"), context);
   await vm.runInContext('sendToApp({url:"https://example.test/a.pdf", explicit:true})', context);
   await vm.runInContext('handOver({id:5,url:"https://example.test/a.pdf"})', context);
   assert.deepEqual(sent.map((m) => !!m.explicit), [true, false]);
+  // A Firefox add-on is left to Firefox, which installs it.
+  const response = (type) => `fileResponse({requestId:"9",method:"GET",statusCode:200,url:"https://example.test/a",responseHeaders:[{name:"Content-Type",value:"${type}"},{name:"Content-Disposition",value:"inline; filename=swiftdl-firefox.xpi"}]})`;
+  assert.equal((await vm.runInContext(response("application/x-xpinstall"), context)).cancel, undefined);
+  assert.equal((await vm.runInContext(response("application/zip"), context)).cancel, true);
+  // Falling back to the browser keeps the file's name.
+  let asked;
+  native = async () => { throw Error("host unavailable"); };
+  download = async (options) => { asked = options; return 1; };
+  await vm.runInContext('handOver({id:6,url:"https://example.test/187c3fed",filename:"C:\\\\dl\\\\setup.exe"})', context);
+  assert.equal(asked.filename, "setup.exe");
   console.log("Extension connection and fallback checks passed");
 })().catch((e) => { console.error(e); process.exitCode = 1; });
