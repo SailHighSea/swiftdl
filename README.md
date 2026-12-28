@@ -181,7 +181,7 @@ SwiftDL checks the file before downloading: its real name, size, type and whethe
 
 **Everyday**
 
-- **Lives in the tray** and starts with your computer. Close the window and downloads keep going. A download's window can also be sent to the tray, where its own icon shows progress.
+- **Lives in the tray** and starts with your computer. Close the window and downloads keep going, with the window's memory freed until you open it again. A download's window can also be sent to the tray, where its own icon shows progress.
 - **Progress on the taskbar button.**
 - **Tidy by default.** Files are sorted into Video, Music, Programs, Compressed and Documents folders.
 - **Per-download controls.** The download window can limit that one download's speed, and open, unpack, exit, sleep or shut down when it finishes.

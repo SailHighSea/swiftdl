@@ -167,6 +167,9 @@ export interface AddRequest {
 
 type Ids = { ids: number[] };
 type Browser = { browser: string };
+/** What the automatic update checks found. */
+export interface Updates { checked: boolean; app: UpdateInfo | null; includeDev: boolean; tools: ToolUpdate[] }
+
 export interface Commands {
   get_state: [void, AppState];
   probe_url: [{ url: string; headers: Header[]; filename?: string | null }, ProbeInfo];
@@ -215,6 +218,8 @@ export interface Commands {
   show_main: [void, void];
   /** Opens the main window at one download. */
   show_item: [{ id: number }, void];
+  take_reveal: [void, number | null];
+  get_updates: [void, Updates];
   /** Makes a download's card window as tall as the card needs. */
   fit_window: [{ height: number }, void];
   minimize_to_tray: [void, void];
@@ -235,6 +240,7 @@ export interface Events {
   settings: Settings;
   incoming: unknown;
   reveal: number;
+  updates: Updates;
   "update-progress": { phase: "downloading" | "verifying" | "starting"; downloaded: number; total: number | null };
 }
 

@@ -25,6 +25,9 @@ uses [Semantic Versioning](https://semver.org/).
 - Dev builds made after a stable release are numbered for the next version, so the updater offers them.
 
 ### Changed
+- SwiftDL uses much less memory in the tray: closing the main window now frees it, and opening SwiftDL builds it again
+  where it was. The current view, search and speed graph start afresh, and an unsaved dialog is discarded. Automatic
+  update checks carry on while the window is closed.
 - macOS builds are off by default: releases carry Windows and Linux only, unless the Release workflow is run by hand
   with "Build macOS" ticked.
 - The browser extension's video button and quality menu have a terminal look: a "$ download" prompt, square corners

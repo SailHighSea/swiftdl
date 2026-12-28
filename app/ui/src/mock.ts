@@ -216,7 +216,7 @@ declare global { interface Window { __video?: unknown } }
       { url: "https://example.com/photo1.jpg", name: "photo1.jpg" }, { url: "https://example.com/photo2.jpg", name: "photo2.jpg" },
       { url: "https://example.com/talk.mp4", name: "talk.mp4" }, { url: "https://example.com/data.zip", name: "data.zip" },
       { url: "https://example.com/about", name: "about" },
-    ], open_in_browser: () => {}, add_links: ({ text }: { text: string }) => text.split(/\s+/).filter((t) => /^https?:/i.test(t)).length, show_main: () => {}, show_item: () => {}, fit_window: () => {}, minimize_to_tray: () => {},
+    ], open_in_browser: () => {}, add_links: ({ text }: { text: string }) => text.split(/\s+/).filter((t) => /^https?:/i.test(t)).length, show_main: () => {}, show_item: () => {}, take_reveal: () => null, get_updates: () => ({ checked: false, app: null, includeDev: false, tools: [] }), fit_window: () => {}, minimize_to_tray: () => {},
     set_skipped_update_version: ({ version }: { version: string }) => { settings = { ...settings, skippedUpdateVersion: version }; },
     install_update: () => new Promise<void>((resolve) => {
       let percent = 8;

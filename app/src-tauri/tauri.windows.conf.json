@@ -4,6 +4,7 @@
     "windows": [
       {
         "label": "main",
+        "create": false,
         "title": "SwiftDL",
         "width": 1120,
         "height": 700,

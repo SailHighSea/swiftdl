@@ -259,10 +259,12 @@ pub fn show_main(m: Mgr) {
 /// Newer release on GitHub for the chosen channel, if there is one.
 #[tauri::command]
 pub async fn check_update(m: Mgr<'_>, include_dev: bool) -> Result<Option<crate::updater::UpdateInfo>, String> {
-    crate::updater::check(m.client(), include_dev).await.map_err(|e| {
+    let found = crate::updater::check(m.client(), include_dev).await.map_err(|e| {
         crate::applog::info(format!("update check failed: {e:#}"));
         format!("{e:#}")
-    })
+    })?;
+    crate::updates::store_app(found.clone(), include_dev);
+    Ok(found)
 }
 
 #[tauri::command]
@@ -275,9 +277,19 @@ pub fn open_log_folder(m: Mgr) -> Result<(), String> {
 /// "See in SwiftDL" on a download's card.
 #[tauri::command]
 pub fn show_item(m: Mgr, id: u64) {
-    use tauri::Emitter as _;
-    crate::show_main_window(m.app_handle());
-    let _ = m.app_handle().emit_to("main", "reveal", id);
+    crate::mainwin::reveal(m.app_handle(), id);
+}
+
+/// The download a newly opened main window should show.
+#[tauri::command]
+pub fn take_reveal() -> Option<u64> {
+    crate::mainwin::take_reveal()
+}
+
+/// What the automatic update checks have found so far.
+#[tauri::command]
+pub fn get_updates() -> crate::updates::Found {
+    crate::updates::found()
 }
 
 /// A download window's "Minimize to tray" button.
@@ -461,15 +473,19 @@ pub async fn install_tools(m: Mgr<'_>) -> Result<(), String> {
 
 #[tauri::command]
 pub async fn check_tools_update(m: Mgr<'_>) -> Result<Vec<crate::media::ToolUpdate>, String> {
-    crate::media::check_tools_update(m.client()).await.map_err(|e| {
+    let found = crate::media::check_tools_update(m.client()).await.map_err(|e| {
         crate::applog::info(format!("tools update check failed: {e:#}"));
         format!("{e:#}")
-    })
+    })?;
+    crate::updates::store_tools(found.clone());
+    Ok(found)
 }
 
 #[tauri::command]
 pub async fn update_tools(m: Mgr<'_>) -> Result<(), String> {
-    crate::media::update_tools(m.client()).await.map_err(|e| format!("{e:#}"))
+    crate::media::update_tools(m.client()).await.map_err(|e| format!("{e:#}"))?;
+    crate::updates::store_tools(Vec::new());
+    Ok(())
 }
 
 /// What the tool download is doing, or `None` when idle.

@@ -91,7 +91,7 @@ fn pick_portable(assets: &[Asset], os: &str, cpu: &str) -> Option<String> {
     assets.iter().find(|a| a.name.contains(&stem)).map(|a| a.browser_download_url.clone())
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateInfo {
     pub tag: String,
@@ -163,6 +163,11 @@ impl Drop for InstallSlot {
     fn drop(&mut self) {
         INSTALLING.store(false, Ordering::SeqCst);
     }
+}
+
+/// Whether an update is being installed right now.
+pub fn installing() -> bool {
+    INSTALLING.load(Ordering::SeqCst)
 }
 
 /// Claims the single install slot; `None` when one is already under way.

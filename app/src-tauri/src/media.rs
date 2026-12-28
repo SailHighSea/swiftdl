@@ -225,7 +225,7 @@ pub async fn install_tools(client: &Client) -> Result<()> {
 }
 
 /// A tool that has a newer release than the copy SwiftDL downloaded.
-#[derive(Serialize)]
+#[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct ToolUpdate {
     pub name: String,

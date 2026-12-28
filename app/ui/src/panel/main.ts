@@ -3,7 +3,7 @@
 
 import "./styles.css";
 import { invoke, listen, currentWindow, $ } from "../api";
-import type { Item, Settings, IntegrationStatus, BrowserStatus, Incoming, ProbeInfo, Header, Status, Commands, UpdateInfo, PhoneLink } from "../api";
+import type { Item, Settings, IntegrationStatus, BrowserStatus, Incoming, ProbeInfo, Header, Status, Commands, UpdateInfo, Updates, ToolUpdate, PhoneLink } from "../api";
 import { icon, CATS, catOf, catDir, bytes, speed, dur, when, esc, host, defaultCategories, isAbsolute, slots, partCount, bars } from "./util";
 import type { Category } from "./util";
 import { buildPickers, appearanceOf, renderAppearance, onAppearance } from "../appearance";
@@ -990,7 +990,7 @@ function openComposer(incoming?: ComposerInput, from: HTMLElement = $("btn-add")
   else readClip().then((u) => { if (u && dlg.open && !$("add-url").value) { $("add-url").value = u; $("add-url").select(); probe(); } });
 }
 // Opt-in: switching back to SwiftDL after copying a download link offers to download it.
-let lastClip = "";
+let lastClip = localStorage.getItem("lastClip") || "";
 window.addEventListener("focus", async () => {
   if (!state.settings?.watchClipboard || $("dlg-add").open || $("dlg-settings").open) return;
   const u = await readClip();
@@ -998,6 +998,7 @@ window.addEventListener("focus", async () => {
   const file = /\.(zip|rar|7z|iso|exe|msi|dmg|pkg|deb|rpm|apk|mp4|mkv|mp3|flac|pdf|torrent)(\?|#|$)/i.test(u) || /^magnet:/i.test(u);
   if (!file && !(await invoke("is_media_url", { url: u }).catch(() => false))) return;
   lastClip = u;
+  localStorage.setItem("lastClip", u);
   openComposer();
 });
 const readClip = (): Promise<string | undefined> => (navigator.clipboard?.readText?.() || Promise.resolve("")).then(firstUrl).catch(() => undefined);
@@ -1415,13 +1416,16 @@ $("set-tools-update").onclick = async () => {
   }
   loadTools();
 };
+function showToolUpdates(list: ToolUpdate[]) {
+  const isNew = list.some((u) => !state.toolUpdates.some((o) => o.name === u.name && o.latest === u.latest));
+  state.toolUpdates = list;
+  if (isNew) toast(`Tool update available: ${esc(list.map((u) => `${u.name} ${u.latest}`).join(", "))}`, "dl", { label: "Update", run: () => openSettings("general") });
+}
 // yt-dlp and deno are checked against their newest releases. `manual` also reports "up to date" and errors.
 async function checkToolsUpdate(manual = false) {
   try {
     const list = await invoke("check_tools_update");
-    const isNew = list.some((u) => !state.toolUpdates.some((o) => o.name === u.name && o.latest === u.latest));
-    state.toolUpdates = list;
-    if (isNew) toast(`Tool update available: ${esc(list.map((u) => `${u.name} ${u.latest}`).join(", "))}`, "dl", { label: "Update", run: () => openSettings("general") });
+    showToolUpdates(list);
     if (manual && !list.length) toast("Video tools are up to date", "ok");
   } catch (e) {
     if (manual) toast(esc(String(e)), "err");
@@ -1587,7 +1591,6 @@ async function saveSettings(s: Settings) {
   await call("set_settings", { settings: s });
   // The backend tidies some values (categories), so keep its copy.
   try { state.settings = (await invoke("get_state")).settings; } catch { state.settings = s; }
-  scheduleUpdateChecks();
   render();
   window.showLayout(settings().look);
 }
@@ -1730,10 +1733,6 @@ let update: UpdateInfo | null = null;
 // The channel it was found on; installing looks again on the same one.
 let updateDev = false;
 const UPDATE_INTERVALS = [1, 6, 12, 24];
-const updateIntervalHours = () => {
-  const h = settings().updateIntervalHours;
-  return UPDATE_INTERVALS.includes(h) ? h : 12;
-};
 // The install's phase lives here, not in renderUpdate's arguments, so a
 // periodic re-check or a re-render can never wipe an in-progress banner.
 type Phase =
@@ -1775,25 +1774,14 @@ async function migrateSkippedUpdate() {
     clearLegacySkipKey();
   } catch {}
 }
-let updateTimeout: ReturnType<typeof setTimeout> | null = null;
-let updateTimer: ReturnType<typeof setInterval> | null = null;
-let appliedCheck: { on: boolean; hours: number } | null = null;
-// Applies the saved automatic-check settings to the timers. Unchanged
-// settings leave the timers alone, so unrelated saves don't shift checks.
-function scheduleUpdateChecks() {
-  const on = settings().autoUpdateCheck !== false;
-  const hours = updateIntervalHours();
-  if (appliedCheck && appliedCheck.on === on && appliedCheck.hours === hours) return;
-  const wasOn = appliedCheck?.on ?? false;
-  if (updateTimeout) { clearTimeout(updateTimeout); updateTimeout = null; }
-  if (updateTimer) { clearInterval(updateTimer); updateTimer = null; }
-  appliedCheck = { on, hours };
-  if (!on) return;
-  // An interval-only change replaces the recurring timer without an extra
-  // check a few seconds later.
-  const auto = () => { void checkUpdate("auto"); checkToolsUpdate(false); };
-  if (!wasOn) updateTimeout = setTimeout(auto, 5000);
-  updateTimer = setInterval(auto, hours * 3_600_000);
+// The app runs the automatic checks, also while this window is closed.
+function applyUpdates(found: Updates) {
+  if (found.tools.length) showToolUpdates(found.tools);
+  if (!found.checked || checking || installBusy()) return;
+  if (phase.kind === "error" && found.app?.tag !== update?.tag) phase = { kind: "idle" };
+  update = found.app;
+  updateDev = found.includeDev;
+  renderUpdate();
 }
 function renderUpdate() {
   const card = $("update");
@@ -1977,12 +1965,15 @@ async function boot() {
   setInterval(() => { if (!state.integration?.lastSeen || ++tick % 8 === 0) loadIntegration(); }, 2000);
   window.addEventListener("focus", () => { loadIntegration(); scheduleRefreshMissing(); });
   await migrateSkippedUpdate();
-  scheduleUpdateChecks();
+  await listen("updates", (e) => { applyUpdates(e.payload); });
+  applyUpdates(await invoke("get_updates"));
   await listen("downloads", (e) => { ingest(e.payload); });
   // "See in SwiftDL" on a download's card.
   await listen("reveal", (e) => reveal(e.payload));
+  const wanted = await invoke("take_reveal");
+  if (wanted != null) reveal(wanted);
   // A one-time setting finished (when-done fired, or the queue's start time came).
-  await listen("settings", (e) => { window.showLayout(e.payload.look); state.settings = e.payload; scheduleUpdateChecks(); if ($("dlg-settings").open) openSettings(); });
+  await listen("settings", (e) => { window.showLayout(e.payload.look); state.settings = e.payload; if ($("dlg-settings").open) openSettings(); });
   await listen("incoming", () => invoke("get_state").then((s) => { state.pending.push(...s.pending); nextPending(); }));
   addEventListener("resize", () => render());
 }

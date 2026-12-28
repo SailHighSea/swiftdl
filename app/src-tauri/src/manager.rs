@@ -1437,7 +1437,8 @@ impl DownloadManager {
         }
         let mut last = LAST.lock().unwrap();
         let last = last.get_or_insert_with(HashMap::new);
-        last.retain(|label, _| wanted.iter().any(|(l, _)| l == label));
+        // A closed window forgets its bar: a new one needs it set again.
+        last.retain(|label, _| wanted.iter().any(|(l, _)| l == label) && self.app.get_webview_window(label).is_some());
         for (label, s) in wanted {
             if last.insert(label.clone(), s) == Some(s) {
                 continue;
