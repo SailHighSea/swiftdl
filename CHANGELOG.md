@@ -7,11 +7,17 @@ uses [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- Official mirrors, found by themselves: a LibreOffice download link downloads from several of the project's mirrors
+  at once, and the file is checked against its SHA-256. The command line takes `--mirror`. From upstream SwiftDL.
 - A **Minimize to tray** button on the window of a running download puts it away in the tray, with a pixel icon of its own
   showing the percentage. Click it to bring the window back; right-click to pause, resume or cancel. The window
   also comes back when the download finishes or fails, or from **Show download windows** in the tray menu.
 
 ### Fixed
+- The speed limit now covers videos, streams and torrents. A download's own limit does not apply to torrents.
+- Mirrors on other sites no longer get the original site's cookies and login.
+- Large new downloads on Windows start right away instead of sitting at about 0 B/s, and a failed or paused one
+  shows its real error when the progress file can't be saved. From upstream SwiftDL, with thanks to @bimoalfarrabi.
 - A settings or downloads file that can't be read is no longer overwritten with an empty one: it is kept as
   `*.damaged-*` in the data folder. Both files are also copied to `backup` there when another version of SwiftDL
   first runs (the last three copies are kept).
@@ -28,6 +34,11 @@ uses [Semantic Versioning](https://semver.org/).
 - Dev builds made after a stable release are numbered for the next version, so the updater offers them.
 
 ### Changed
+- Faster downloads, from upstream SwiftDL: a connection that crawls next to the others is replaced, the last pieces
+  finish sooner, small files use fewer connections, videos and stream pieces download over more connections, and
+  torrents also use the web servers they list.
+- Sleep and Shut down after all downloads finish now count down 60 seconds in the main window, with **Cancel**.
+  The window says when an action is set, and restarting SwiftDL forgets sleep and shut down.
 - SwiftDL uses much less memory in the tray: closing the main window now frees it, and opening SwiftDL builds it again
   where it was. The current view, search and speed graph start afresh, and an unsaved dialog is discarded. Automatic
   update checks carry on while the window is closed.

@@ -544,7 +544,30 @@ function render(still = false) {
   const list = renderList(still);
   renderNav();
   renderHeader(list);
+  renderWhenDone();
 }
+
+// ---------- when all downloads finish ----------
+/** Says in the main window what was chosen in Settings, so it is never a surprise. */
+function renderWhenDone() {
+  const card = $("when-done"), choice = settings()?.whenDone;
+  const text = ({ close: "SwiftDL quits", sleep: "Your computer goes to sleep", shutdown: "Your computer shuts down" } as Record<string, string>)[choice];
+  card.hidden = !text;
+  if (card.dataset.v === choice) return;
+  card.dataset.v = choice;
+  if (text) card.innerHTML = `<span class="ob-icon">${icon("alert")}</span><span class="ob-text"><b>${text} when all downloads finish</b></span><span class="ob-actions"><button class="link-btn" data-off>Cancel</button></span>`;
+}
+$("when-done").addEventListener("click", (e) => {
+  if (target(e).closest("[data-off]")) void saveSettings({ ...settings(), whenDone: "nothing" });
+});
+function showPower(p: { action: "sleep" | "shutdown"; left: number } | null) {
+  const dlg = $("dlg-power");
+  if (!p) { if (dlg.open) dlg.close("over"); return; }
+  put($("power-title"), `${p.action === "sleep" ? "Going to sleep" : "Shutting down"} in ${p.left} second${p.left === 1 ? "" : "s"}`);
+  if (!dlg.open) { dlg.returnValue = ""; dlg.showModal(); }
+}
+// Closed by hand (the button, Enter or Escape), it means cancel.
+$("dlg-power").addEventListener("close", () => { if ($("dlg-power").returnValue !== "over") { void invoke("cancel_power"); toast("Cancelled. Your computer stays on.", "ok"); } });
 
 // ---------- toasts ----------
 type ToastKind = "info" | "ok" | "err" | "dl";
@@ -1261,10 +1284,10 @@ $("set-scale").addEventListener("click", (e) => { const b = target(e).closest<HT
 function renderDebridProvider() { $("set-debrid-provider").querySelectorAll<HTMLElement>("[data-v]").forEach((b) => b.classList.toggle("on", b.dataset.v === setDebridProvider)); }
 $("set-debrid-provider").addEventListener("click", (e) => { const b = target(e).closest<HTMLElement>("[data-v]"); if (b) { setDebridProvider = b.dataset.v!; renderDebridProvider(); } });
 let setDir = "", setLimitKib = 0, setSeed = "stop", setWhenDone = "nothing", setStartAt = 0;
-function renderWhenDone() {
+function renderWhenDoneChoice() {
   $("set-whendone").querySelectorAll<HTMLElement>("[data-v]").forEach((b) => b.classList.toggle("on", b.dataset.v === setWhenDone));
 }
-$("set-whendone").addEventListener("click", (e) => { const b = target(e).closest<HTMLElement>("[data-v]"); if (b) { setWhenDone = b.dataset.v!; renderWhenDone(); } });
+$("set-whendone").addEventListener("click", (e) => { const b = target(e).closest<HTMLElement>("[data-v]"); if (b) { setWhenDone = b.dataset.v!; renderWhenDoneChoice(); } });
 // Automatic update checks, staged in the form until Save.
 let setUpdateInterval = 12;
 function renderUpdateInterval() {
@@ -1313,7 +1336,7 @@ function openSettings(tab = "general") {
   setSeed = s.seedUntil || "stop";
   renderSeed();
   setWhenDone = s.whenDone || "nothing";
-  renderWhenDone();
+  renderWhenDoneChoice();
   $("set-queues").value = Object.entries(s.queues || {}).map(([name, limit]) => `${name} = ${limit}`).join("\n");
   setStartAt = s.startAt || 0;
   $("set-daily-start").value = s.dailyStart || "";
@@ -1973,7 +1996,8 @@ async function boot() {
   const wanted = await invoke("take_reveal");
   if (wanted != null) reveal(wanted);
   // A one-time setting finished (when-done fired, or the queue's start time came).
-  await listen("settings", (e) => { window.showLayout(e.payload.look); state.settings = e.payload; if ($("dlg-settings").open) openSettings(); });
+  await listen("power", (e) => showPower(e.payload));
+  await listen("settings", (e) => { window.showLayout(e.payload.look); state.settings = e.payload; renderWhenDone(); if ($("dlg-settings").open) openSettings(); });
   await listen("incoming", () => invoke("get_state").then((s) => { state.pending.push(...s.pending); nextPending(); }));
   addEventListener("resize", () => render());
 }

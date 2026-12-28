@@ -103,14 +103,20 @@ pub async fn probe(client: &Client, url: &str, headers: &header::HeaderMap) -> R
         (None, None) => "download.bin".to_string(),
     };
 
-    Ok(RemoteFile {
+    let remote = RemoteFile {
         url: final_url.to_string(),
         size,
         resumable,
         filename,
         etag: header_str(h, header::ETAG).map(str::to_string),
         last_modified: header_str(h, header::LAST_MODIFIED).map(str::to_string),
-    })
+    };
+    // Reading the one byte leaves the connection open, so the download's first
+    // request can use it instead of connecting again.
+    if status == StatusCode::PARTIAL_CONTENT && resp.content_length() == Some(1) {
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(1), resp.bytes()).await;
+    }
+    Ok(remote)
 }
 
 fn header_str(h: &header::HeaderMap, name: header::HeaderName) -> Option<&str> {

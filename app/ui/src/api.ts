@@ -199,6 +199,8 @@ export interface Commands {
   open_file: [{ id: number }, void];
   open_folder: [{ id: number }, void];
   set_settings: [{ settings: Settings }, void];
+  /** Cancels the countdown to sleep or shutdown. */
+  cancel_power: [void, void];
   set_zoom: [{ percent: number }, void];
   phone_link: [void, PhoneLink];
   connect_phone: [void, PhoneLink];
@@ -241,6 +243,8 @@ export interface Events {
   incoming: unknown;
   reveal: number;
   updates: Updates;
+  /** The countdown to sleep or shutdown, every second; null when it is over. */
+  power: { action: "sleep" | "shutdown"; left: number } | null;
   "update-progress": { phase: "downloading" | "verifying" | "starting"; downloaded: number; total: number | null };
 }
 

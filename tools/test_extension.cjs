@@ -43,6 +43,11 @@ vm.runInContext(fs.readFileSync("extension/background.js", "utf8"), context);
   await vm.runInContext('handOver({id:4,url:"https://example.test/accepted.zip"})', context);
   assert.equal(store.lastHandoff.status, "accepted");
 
+  // A project with an official mirror list gets its own link, not the mirror's.
+  for (const [url, want] of [["https://download.documentfoundation.org/a.iso", "https://download.documentfoundation.org/a.iso"], ["https://example.test/a.iso", "https://mirror.test/a.iso"]]) {
+    assert.equal(vm.runInContext(`downloadUrl({url:"${url}",finalUrl:"https://mirror.test/a.iso"})`, context), want);
+  }
+
   delete store.api;
   native = async () => { throw Error("host unavailable"); };
   await vm.runInContext('handOver({id:1,url:"https://example.test/file"})', context);

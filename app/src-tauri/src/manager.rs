@@ -3,6 +3,7 @@
 //! never held across an `.await`.
 
 use crate::datafiles;
+use crate::power::{Action, Countdown, Step};
 use crate::settings::Settings;
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
@@ -13,7 +14,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use swiftdl_engine::header::{HeaderMap, HeaderName, HeaderValue};
 use swiftdl_engine::{CancellationToken, Client, Outcome, Progress, Request, SpeedLimiter};
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 
 #[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Debug)]
 #[serde(rename_all = "lowercase")]
@@ -309,6 +310,8 @@ pub struct DownloadManager {
     limit_off: std::sync::atomic::AtomicBool,
     data_dir: PathBuf,
     inner: Mutex<Inner>,
+    /// Sleep or shutdown about to happen.
+    countdown: Mutex<Option<Countdown>>,
 }
 
 impl DownloadManager {
@@ -319,6 +322,7 @@ impl DownloadManager {
         }
         let mut settings: Settings = datafiles::load(&data_dir.join("settings.json"))?;
         settings.tidy();
+        settings.forget_power_action();
         if settings.download_dir.as_os_str().is_empty() {
             settings.download_dir = default_download_dir;
         }
@@ -340,6 +344,7 @@ impl DownloadManager {
             limit_off: std::sync::atomic::AtomicBool::new(false),
             limiter: Arc::new(SpeedLimiter::new(settings.speed_limit_kib * 1024)),
             data_dir,
+            countdown: Mutex::new(None),
             inner: Mutex::new(Inner {
                 items,
                 settings,
@@ -955,6 +960,7 @@ impl DownloadManager {
                     item.status = Status::Downloading;
                     item.note = None;
                     let req = Request {
+                        max_request: None,
                         url: item.url.clone(),
                         dest: item.path.clone(),
                         connections,
@@ -1012,21 +1018,21 @@ impl DownloadManager {
                             other => other,
                         };
                         let job = crate::stream::Job { video: video.unwrap_or_else(|| req.url.clone()), audio, dest: req.dest.clone(), headers: req.headers.clone() };
-                        crate::stream::run(&this.client, job, progress, note, cancel).await
+                        crate::stream::run(&this.client, job, progress, note, cancel, limiter).await
                     }
                     Kind::Media(format, subs) => {
                         let headers = req.headers.iter()
                             .filter_map(|(k, v)| Some((k.as_str().to_string(), v.to_str().ok()?.to_string())))
                             .collect();
                         let job = crate::media::Job { url: req.url.clone(), format, subs, dest: req.dest.clone(), headers, extras: this.settings().video_extras() };
-                        crate::media::run(&this.client, job, progress, note, cancel).await
+                        crate::media::run(&this.client, job, progress, note, cancel, limiter).await
                     }
                     Kind::Torrent(files, prio) => {
                         // A torrent saves into a folder; `dest` is its name inside it.
                         let dir = req.dest.parent().map(Path::to_path_buf).unwrap_or_default();
                         let seed = crate::torrent::Seed::from_setting(&this.settings().seed_until);
                         let job = crate::torrent::Job { url: req.url.clone(), headers: req.headers.clone(), dir, files, prio, seed };
-                        crate::torrent::run(&this.client, job, progress, note, cancel).await
+                        crate::torrent::run(&this.client, job, progress, note, cancel, this.limiter.clone()).await
                     }
                     Kind::Ftp => crate::ftp::run(req.url.clone(), req.dest.clone(), progress, cancel).await,
                     Kind::File => {
@@ -1039,7 +1045,19 @@ impl DownloadManager {
                                 req.headers = Default::default();
                                 swiftdl_engine::run(&this.client, &req, progress, cancel, limiter).await
                             }
-                            Ok(None) => swiftdl_engine::run(&this.client, &req, progress, cancel, limiter).await,
+                            Ok(None) => {
+                                if req.mirrors.is_empty()
+                                    && let Some(found) = crate::official::find(&this.client, &req.url).await
+                                {
+                                    // The list's checksum covers every mirror. One the
+                                    // person entered themselves stays.
+                                    if let Some(i) = this.inner.lock().unwrap().items.iter_mut().find(|i| i.id == id) {
+                                        i.checksum = i.checksum.take().or(found.sha256);
+                                    }
+                                    req.mirrors = found.urls;
+                                }
+                                swiftdl_engine::run(&this.client, &req, progress, cancel, limiter).await
+                            }
                             Err(e) => Err(e),
                         }
                     }
@@ -1298,55 +1316,83 @@ impl DownloadManager {
         Ok(())
     }
 
-    /// Quit, sleep or shut down, with a notice first.
-    fn power(&self, kind: &str) {
+    /// Nothing is running or waiting.
+    fn idle(&self) -> bool {
+        let g = self.inner.lock().unwrap();
+        g.running.is_empty() && !g.items.iter().any(|i| i.status == Status::Queued)
+    }
+
+    /// Quits at once, or sleeps or shuts down after a countdown in the main
+    /// window that can be cancelled (#66).
+    fn power(self: &Arc<Self>, kind: &str) {
         use tauri_plugin_notification::NotificationExt;
         crate::applog::line(&format!("all downloads finished: {kind}"));
         if kind == "close" {
             self.app.exit(0);
             return;
         }
-        let body = if kind == "sleep" { "Going to sleep in a few seconds." } else { "Shutting down in 60 seconds. To cancel, run: shutdown /a" };
+        let Some(action) = Action::from_setting(kind) else { return };
+        let start = Countdown::new(action);
+        *self.countdown.lock().unwrap() = Some(start);
+        let body = match action {
+            Action::Sleep => "Your computer goes to sleep in 60 seconds. You can cancel this in SwiftDL.",
+            Action::Shutdown => "Your computer shuts down in 60 seconds. You can cancel this in SwiftDL.",
+        };
         let _ = self.app.notification().builder().title("Downloads finished").body(body).show();
-        let kind = kind.to_string();
-        std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_secs(5));
-            let mut cmd;
-            #[cfg(windows)]
-            {
-                use std::os::windows::process::CommandExt;
-                cmd = if kind == "sleep" {
-                    let mut c = std::process::Command::new("rundll32.exe");
-                    c.args(["powrprof.dll,SetSuspendState", "0,1,0"]);
-                    c
-                } else {
-                    let mut c = std::process::Command::new("shutdown");
-                    c.args(["/s", "/t", "60"]);
-                    c
+        crate::show_main_window(&self.app);
+        self.keep_on_top(true);
+        let _ = self.app.emit("power", Some(start));
+        let this = self.clone();
+        std::thread::spawn(move || loop {
+            std::thread::sleep(Duration::from_secs(1));
+            let idle = this.idle();
+            let (step, now) = {
+                let mut c = this.countdown.lock().unwrap();
+                let Some(count) = c.as_mut() else { return };
+                let step = count.step(idle);
+                if step != Step::Wait {
+                    *c = None;
+                }
+                (step, *c)
+            };
+            let _ = this.app.emit("power", now);
+            if step == Step::Wait {
+                continue;
+            }
+            this.keep_on_top(false);
+            if step == Step::Busy {
+                // Something new started downloading: wait for that one too.
+                crate::applog::line("a new download started: waiting for it");
+                let settings = {
+                    let mut g = this.inner.lock().unwrap();
+                    g.settings.when_done = action.setting().into();
+                    g.settings.clone()
                 };
-                cmd.creation_flags(0x0800_0000);
+                let _ = this.app.emit("settings", &settings);
+                return;
             }
-            #[cfg(target_os = "macos")]
-            {
-                cmd = if kind == "sleep" {
-                    let mut c = std::process::Command::new("pmset");
-                    c.arg("sleepnow");
-                    c
-                } else {
-                    let mut c = std::process::Command::new("osascript");
-                    c.args(["-e", "tell app \"System Events\" to shut down"]);
-                    c
-                };
+            this.save();
+            crate::applog::line(&format!("countdown over: {}", action.setting()));
+            if let Err(e) = action.command().spawn() {
+                crate::applog::line(&format!("could not {}: {e}", action.setting()));
             }
-            #[cfg(all(unix, not(target_os = "macos")))]
-            {
-                cmd = std::process::Command::new("systemctl");
-                cmd.arg(if kind == "sleep" { "suspend" } else { "poweroff" });
-            }
-            if let Err(e) = cmd.spawn() {
-                crate::applog::line(&format!("could not {kind}: {e}"));
-            }
+            return;
         });
+    }
+
+    /// The Cancel button of the countdown.
+    pub fn cancel_power(&self) {
+        if self.countdown.lock().unwrap().take().is_some() {
+            crate::applog::line("countdown cancelled");
+            self.keep_on_top(false);
+            let _ = self.app.emit("power", None::<Countdown>);
+        }
+    }
+
+    fn keep_on_top(&self, on: bool) {
+        if let Some(w) = self.app.get_webview_window("main") {
+            let _ = w.set_always_on_top(on);
+        }
     }
 
     /// Starts the held queue once its start time has come.

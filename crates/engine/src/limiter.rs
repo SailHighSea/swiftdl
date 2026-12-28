@@ -31,6 +31,21 @@ impl SpeedLimiter {
         self.rate.store(bytes_per_sec, Ordering::Relaxed);
     }
 
+    /// Bytes per second this download is held to, by its own limit or a wider
+    /// one, whichever is lower; 0 means unlimited.
+    pub fn rate(&self) -> u64 {
+        let own = self.rate.load(Ordering::Relaxed);
+        match self.parent.as_ref().map_or(0, |p| p.rate()) {
+            0 => own,
+            wider if own == 0 => wider,
+            wider => own.min(wider),
+        }
+    }
+
+    pub fn is_limited(&self) -> bool {
+        self.rate() != 0
+    }
+
     pub async fn take(&self, bytes: usize) {
         let mut next = Some(self);
         while let Some(limiter) = next {
@@ -62,6 +77,14 @@ impl SpeedLimiter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_lower_limit_is_the_rate() {
+        for (global, own, rate) in [(0, 0, 0), (0, 5, 5), (7, 0, 7), (7, 5, 5), (3, 5, 3)] {
+            let limiter = SpeedLimiter::under(Arc::new(SpeedLimiter::new(global)), own);
+            assert_eq!((limiter.rate(), limiter.is_limited()), (rate, rate != 0), "{global} {own}");
+        }
+    }
 
     #[tokio::test]
     async fn a_download_keeps_within_its_own_limit_and_the_global_one() {
