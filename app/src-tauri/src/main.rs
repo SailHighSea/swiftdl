@@ -5,6 +5,7 @@ mod applog;
 mod autostart;
 mod browser;
 mod commands;
+mod datafiles;
 mod mainwin;
 mod manager;
 mod media;

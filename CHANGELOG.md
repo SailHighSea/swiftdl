@@ -12,6 +12,9 @@ uses [Semantic Versioning](https://semver.org/).
   also comes back when the download finishes or fails, or from **Show download windows** in the tray menu.
 
 ### Fixed
+- A settings or downloads file that can't be read is no longer overwritten with an empty one: it is kept as
+  `*.damaged-*` in the data folder. Both files are also copied to `backup` there when another version of SwiftDL
+  first runs (the last three copies are kept).
 - A download from a server that doesn't allow splitting now says so while it runs, instead of showing
   "Resume: Supported" and waiting for parts that never appear.
 - A download no longer fails when the server allows fewer connections than SwiftDL opens; it carries on with the ones

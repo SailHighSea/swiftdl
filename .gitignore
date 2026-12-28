@@ -7,6 +7,9 @@ node_modules/
 
 # Notes for Claude, local only
 CLAUDE.md
+
+# Slint port plan, local only
+/docs/SLINT-PORT.md
 node_modules/
 dist/
 
