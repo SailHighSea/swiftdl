@@ -10,13 +10,20 @@ use aes::cipher::{BlockDecryptMut, KeyIvInit, block_padding::Pkcs7};
 use anyhow::{Context, Result, anyhow, bail};
 use futures_util::{StreamExt, stream};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::Ordering;
-use swiftdl_engine::{CancellationToken, Client, Outcome, Progress, header::HeaderMap};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use swiftdl_engine::{CancellationToken, Client, Outcome, Progress, SpeedLimiter, header::HeaderMap};
 use url::Url;
 
 /// Pieces fetched at once.
 const PARALLEL: usize = 8;
+/// A piece that takes this many times longer than usual, and at least
+/// `SLOW_AT_LEAST`, is asked for a second time; whichever arrives first counts.
+const SLOW_FACTOR: u32 = 3;
+const SLOW_AT_LEAST: Duration = Duration::from_secs(3);
+/// The longest a server may ask us to wait between tries.
+const LONGEST_WAIT: Duration = Duration::from_secs(60);
 
 #[derive(Clone, Debug, PartialEq)]
 enum Key {
@@ -139,24 +146,74 @@ fn parse(text: &str, base: &Url) -> Result<Playlist> {
 struct Fetcher {
     client: Client,
     headers: HeaderMap,
+    limiter: Arc<SpeedLimiter>,
+    /// How long a piece usually takes, once some have arrived.
+    usual: Mutex<Option<Duration>>,
 }
 
 impl Fetcher {
+    fn new(client: &Client, headers: &HeaderMap, limiter: Arc<SpeedLimiter>) -> Self {
+        Self { client: client.clone(), headers: headers.clone(), limiter, usual: Mutex::new(None) }
+    }
+
+    /// Fetches one piece. Connections differ a lot, and one that crawls would
+    /// hold up the whole video, so a slow piece is asked for twice.
+    async fn piece(&self, url: &str, range: Option<(u64, u64)>) -> Result<Vec<u8>> {
+        let started = Instant::now();
+        let first = self.get(url, range);
+        tokio::pin!(first);
+        let usual = *self.usual.lock().unwrap();
+        let data = match usual {
+            // With a speed limit set, slow is what was asked for.
+            Some(usual) if !self.limiter.is_limited() => match tokio::time::timeout((usual * SLOW_FACTOR).max(SLOW_AT_LEAST), &mut first).await {
+                Ok(done) => done?,
+                Err(_) => {
+                    let second = self.get(url, range);
+                    tokio::pin!(second);
+                    // An error in one still leaves the other to finish.
+                    tokio::select! {
+                        r = &mut first => match r { Ok(d) => d, Err(_) => second.await? },
+                        r = &mut second => match r { Ok(d) => d, Err(_) => first.await? },
+                    }
+                }
+            },
+            // Nothing to compare with yet.
+            _ => first.await?,
+        };
+        let took = started.elapsed();
+        let mut usual = self.usual.lock().unwrap();
+        *usual = Some(usual.map_or(took, |u| (u * 7 + took) / 8));
+        Ok(data)
+    }
+
     async fn get(&self, url: &str, range: Option<(u64, u64)>) -> Result<Vec<u8>> {
         let mut last = None;
         // Pieces fail now and then on busy CDNs; a retry nearly always works.
-        for attempt in 0..4u64 {
-            if attempt > 0 {
-                tokio::time::sleep(std::time::Duration::from_millis(400 * attempt)).await;
-            }
+        let mut wait = Duration::ZERO;
+        for attempt in 1..=4u32 {
+            tokio::time::sleep(wait).await;
+            wait = Duration::from_millis(400) * attempt;
             let mut req = self.client.get(url).headers(self.headers.clone());
             if let Some((len, off)) = range {
                 req = req.header("Range", format!("bytes={off}-{}", off + len - 1));
             }
-            match req.send().await.and_then(|r| r.error_for_status()) {
-                Ok(r) => match r.bytes().await {
-                    Ok(b) => return Ok(b.to_vec()),
-                    Err(e) => last = Some(anyhow!(e)),
+            let answer = req.send().await;
+            // "Too many requests" and "busy" pass, if we stay away as long as asked.
+            if let Ok(r) = &answer
+                && matches!(r.status().as_u16(), 429 | 503)
+            {
+                let asked = r.headers().get("retry-after").and_then(|v| v.to_str().ok()?.trim().parse().ok()).map(Duration::from_secs);
+                if asked.is_some_and(|a| a > LONGEST_WAIT) {
+                    bail!("The site asks to wait before downloading more. Try again later.");
+                }
+                wait = asked.unwrap_or(Duration::from_secs(2) * attempt);
+                last = Some(anyhow!("the server is busy ({})", r.status()));
+                continue;
+            }
+            match answer.and_then(|r| r.error_for_status()) {
+                Ok(r) => match self.body(r).await {
+                    Ok(b) => return Ok(b),
+                    Err(e) => last = Some(e),
                 },
                 Err(e) => {
                     // A 403/404 won't change by asking again.
@@ -168,6 +225,16 @@ impl Fetcher {
             }
         }
         Err(last.unwrap_or_else(|| anyhow!("download failed")))
+    }
+
+    /// Reads an answer no faster than the user's speed limit.
+    async fn body(&self, mut r: swiftdl_engine::Response) -> Result<Vec<u8>> {
+        let mut data = vec![];
+        while let Some(chunk) = r.chunk().await? {
+            self.limiter.take(chunk.len()).await;
+            data.extend_from_slice(&chunk);
+        }
+        Ok(data)
     }
 
     async fn text(&self, url: &str) -> Result<String> {
@@ -391,8 +458,8 @@ async fn load(f: &Fetcher, url: &str) -> Result<Playlist> {
     bail!("couldn't find the video in the playlist")
 }
 
-pub async fn run(client: &Client, job: Job, progress: Arc<Progress>, note: crate::media::Note, cancel: CancellationToken) -> Result<Outcome> {
-    let f = Arc::new(Fetcher { client: client.clone(), headers: job.headers.clone() });
+pub async fn run(client: &Client, job: Job, progress: Arc<Progress>, note: crate::media::Note, cancel: CancellationToken, limiter: Arc<SpeedLimiter>) -> Result<Outcome> {
+    let f = Arc::new(Fetcher::new(client, &job.headers, limiter));
     let set = |t: &str| *note.lock().unwrap() = Some(t.to_string());
     // Joining needs ffmpeg; fetch it now (first time only) if it's missing.
     crate::media::ensure_ffmpeg(client, &note).await?;
@@ -449,7 +516,7 @@ pub async fn run(client: &Client, job: Job, progress: Arc<Progress>, note: crate
             if cancel.is_cancelled() {
                 return Ok(None);
             }
-            let mut data = f.get(&piece.url, piece.range).await.with_context(|| format!("couldn't download a piece of the video ({})", piece.url))?;
+            let mut data = f.piece(&piece.url, piece.range).await.with_context(|| format!("couldn't download a piece of the video ({})", piece.url))?;
             if let Key::Aes128 { uri, iv } = &piece.key {
                 let key = {
                     let mut k = keys.lock().await;
@@ -607,6 +674,65 @@ mod tests {
 }
 
 #[cfg(test)]
+mod piece_tests {
+    use super::*;
+    use std::io::{Read, Write};
+    use std::sync::atomic::AtomicUsize;
+
+    /// Answers request number n with `reply(n)`; `None` never answers.
+    fn serve(reply: fn(usize) -> Option<&'static str>) -> (String, Arc<AtomicUsize>) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/piece", listener.local_addr().unwrap());
+        let count = Arc::new(AtomicUsize::new(0));
+        let n = count.clone();
+        std::thread::spawn(move || {
+            let mut silent = vec![];
+            for mut s in listener.incoming().flatten() {
+                let _ = s.read(&mut [0u8; 2048]);
+                match reply(n.fetch_add(1, Ordering::SeqCst)) {
+                    Some(r) => drop(s.write_all(r.as_bytes())),
+                    None => silent.push(s),
+                }
+            }
+        });
+        (url, count)
+    }
+
+    fn fetcher() -> Fetcher {
+        Fetcher::new(&swiftdl_engine::build_client().unwrap(), &HeaderMap::new(), Arc::new(SpeedLimiter::new(0)))
+    }
+
+    const OK: &str = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok";
+
+    #[tokio::test]
+    async fn a_stuck_piece_is_asked_for_again() {
+        let (url, count) = serve(|n| (n != 1).then_some(OK));
+        let f = fetcher();
+        assert_eq!(f.piece(&url, None).await.unwrap(), b"ok");
+        // The second request never gets an answer; the third one saves it.
+        let started = Instant::now();
+        assert_eq!(f.piece(&url, None).await.unwrap(), b"ok");
+        assert!(started.elapsed() < SLOW_AT_LEAST * 3, "{:?}", started.elapsed());
+        assert_eq!(count.load(Ordering::SeqCst), 3);
+    }
+
+    #[tokio::test]
+    async fn a_busy_server_is_given_the_time_it_asks_for() {
+        let (url, _) = serve(|n| Some(if n == 0 { "HTTP/1.1 429 Too Many Requests\r\nRetry-After: 1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n" } else { OK }));
+        let started = Instant::now();
+        assert_eq!(fetcher().get(&url, None).await.unwrap(), b"ok");
+        assert!(started.elapsed() >= Duration::from_secs(1));
+    }
+
+    #[tokio::test]
+    async fn a_missing_piece_fails_at_once() {
+        let (url, count) = serve(|_| Some("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"));
+        assert!(fetcher().get(&url, None).await.is_err());
+        assert_eq!(count.load(Ordering::SeqCst), 1);
+    }
+}
+
+#[cfg(test)]
 mod live {
     /// Downloads a real public stream: `cargo test live_hls -- --ignored --nocapture`
     /// with SWIFTDL_HLS_URL and SWIFTDL_HLS_OUT set.
@@ -619,7 +745,7 @@ mod live {
         let progress = std::sync::Arc::new(swiftdl_engine::Progress::default());
         let start = std::time::Instant::now();
         let job = super::Job { video: url, audio: std::env::var("SWIFTDL_HLS_AUDIO").ok(), dest: out.clone(), headers: Default::default() };
-        let r = tauri::async_runtime::block_on(super::run(&client, job, progress, Default::default(), Default::default())).unwrap();
+        let r = tauri::async_runtime::block_on(super::run(&client, job, progress, Default::default(), Default::default(), std::sync::Arc::new(swiftdl_engine::SpeedLimiter::new(0)))).unwrap();
         println!("{r:?} in {:.1}s, {} bytes", start.elapsed().as_secs_f64(), std::fs::metadata(&out).map(|m| m.len()).unwrap_or(0));
     }
 }

@@ -239,10 +239,19 @@ const markBrowser = (u) => { if (typeof u === "string" && u.includes("#swiftdl-b
 chrome.tabs.onCreated.addListener((t) => markBrowser(t.pendingUrl || t.url));
 chrome.tabs.onUpdated.addListener((_id, info) => markBrowser(info.url));
 
+// This site sends each download to one mirror, and publishes all of its
+// mirrors for the link itself, so SwiftDL needs the link, not the mirror
+// (see app/src-tauri/src/official.rs).
+const MIRRORED = ["download.documentfoundation.org"];
+function downloadUrl(item) {
+  try { if (MIRRORED.includes(new URL(item.url).hostname)) return item.url; } catch {}
+  return item.finalUrl || item.url;
+}
+
 // Whether SwiftDL should take this browser download.
 async function shouldTake(item) {
   const settings = await getSettings();
-  const url = item.finalUrl || item.url;
+  const url = downloadUrl(item);
   await log(`created #${item.id} state=${item.state}`);
   if (!settings.enabled || item.state !== "in_progress") return false;
   // blob:, data: and file: URLs only exist inside the browser.
@@ -344,7 +353,7 @@ async function takeOver(item) {
 // Gives the download to SwiftDL. If the app can't be reached, the browser is
 // asked to download the file again (and keeps it this time).
 async function handOver(item, post) {
-  const url = item.finalUrl || item.url;
+  const url = downloadUrl(item);
   const { referrer, filename } = item;
   try {
     const via = await sendToApp({ url: post ? post.url : url, referrer, filename: post?.filename || filename, post: post || undefined });

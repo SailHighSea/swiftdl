@@ -197,6 +197,14 @@ impl Default for Settings {
 }
 
 impl Settings {
+    /// Sleeping or shutting down is only for the downloads of this session: a
+    /// choice left from days ago must not turn the computer off (#66).
+    pub fn forget_power_action(&mut self) {
+        if crate::power::Action::from_setting(&self.when_done).is_some() {
+            self.when_done = "nothing".into();
+        }
+    }
+
     /// What to add to finished videos.
     pub fn video_extras(&self) -> crate::media::Extras {
         crate::media::Extras { subtitles: self.video_subtitles.clone(), sponsorblock: self.video_sponsorblock.clone(), embed_info: self.video_embed_info }
@@ -506,6 +514,15 @@ mod tests {
             let mut s = Settings { list_sort_by: good.into(), ..Default::default() };
             s.tidy_list_sort_by();
             assert_eq!(s.list_sort_by, good);
+        }
+    }
+
+    #[test]
+    fn a_restart_forgets_sleep_and_shutdown() {
+        for (saved, after) in [("shutdown", "nothing"), ("sleep", "nothing"), ("close", "close"), ("nothing", "nothing")] {
+            let mut s = Settings { when_done: saved.into(), ..Default::default() };
+            s.forget_power_action();
+            assert_eq!(s.when_done, after);
         }
     }
 }

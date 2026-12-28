@@ -9,13 +9,15 @@
 use anyhow::{Context, Result, anyhow, bail};
 use librqbit::{AddTorrent, AddTorrentOptions, AddTorrentResponse, Session, SessionOptions};
 use serde::Serialize;
+use crate::webseed::{Layout, WebSeeds};
 use std::collections::HashSet;
+use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 use swiftdl_engine::header::HeaderMap;
-use swiftdl_engine::{CancellationToken, Client, Outcome, Progress};
+use swiftdl_engine::{CancellationToken, Client, Outcome, Progress, SpeedLimiter};
 use tokio::sync::OnceCell;
 
 /// A magnet link, or the address or path of a .torrent file.
@@ -24,6 +26,9 @@ pub fn is_torrent(url: &str, filename: Option<&str>) -> bool {
     let path = url.split(['?', '#']).next().unwrap_or(url).to_ascii_lowercase();
     url.starts_with("magnet:") || path.ends_with(".torrent") || filename.is_some_and(|f| f.to_ascii_lowercase().ends_with(".torrent"))
 }
+
+/// The size torrent data is requested in.
+const BLOCK: u64 = 16 * 1024;
 
 /// One BitTorrent session for the whole app, started on first use.
 static SESSION: OnceCell<Arc<Session>> = OnceCell::const_new();
@@ -140,17 +145,27 @@ fn tiers(files: &[usize], prio: &[i8]) -> Vec<Vec<usize>> {
 /// Downloads a torrent, reporting into `progress` and `note`. Cancelling
 /// stops it and keeps what's done; running it again checks the existing
 /// pieces and continues.
-pub async fn run(client: &Client, job: Job, progress: Arc<Progress>, note: crate::media::Note, cancel: CancellationToken) -> Result<Outcome> {
+pub async fn run(client: &Client, job: Job, progress: Arc<Progress>, note: crate::media::Note, cancel: CancellationToken, limiter: Arc<SpeedLimiter>) -> Result<Outcome> {
     let set_note = |t: Option<String>| *note.lock().unwrap() = t;
     set_note(Some(if job.url.starts_with("magnet:") { "Finding peers".into() } else { "Starting".into() }));
     let session = session().await?;
     std::fs::create_dir_all(&job.dir)?;
     let add = source(client, &job.url, &job.headers).await?;
+    // Web servers the torrent lists join in as extra peers.
+    let servers = match &add {
+        AddTorrent::TorrentFileBytes(b) => crate::webseed::servers(b),
+        _ => vec![],
+    };
+    let web = match servers.is_empty() {
+        true => None,
+        false => WebSeeds::open(client, servers).await.ok(),
+    };
     let groups = tiers(&job.files, &job.prio);
     let multi = groups.len() > 1;
     let opts = AddTorrentOptions {
         output_folder: Some(job.dir.to_string_lossy().into_owned()),
         only_files: if multi { Some(groups[0].clone()) } else { (!job.files.is_empty()).then(|| job.files.clone()) },
+        initial_peers: web.as_ref().map(|w| w.peers.clone()),
         overwrite: true, // lets a paused torrent pick up the pieces already on disk
         ..Default::default()
     };
@@ -158,6 +173,10 @@ pub async fn run(client: &Client, job: Job, progress: Arc<Progress>, note: crate
         r = session.add_torrent(add, Some(opts)) => r?.into_handle().ok_or_else(|| anyhow!("the torrent wasn't started"))?,
         _ = cancel.cancelled() => { set_note(None); return Ok(Outcome::Paused); }
     };
+
+    if let Some(web) = &web {
+        web.ready(Layout::of(&handle)?);
+    }
 
     // With priority groups the total is everything chosen, not just the
     // group being downloaded now.
@@ -168,6 +187,12 @@ pub async fn run(client: &Client, job: Job, progress: Arc<Progress>, note: crate
     };
     let (mut group, mut settle) = (0usize, 0u32);
     let outcome = loop {
+        // The setting can change while it runs. Data comes in blocks of 16 KB,
+        // so a limit below one block could never let anything through.
+        let limit = (limiter.is_limited()).then(|| NonZeroU32::new(limiter.rate().clamp(BLOCK, u32::MAX as u64) as u32)).flatten();
+        if session.ratelimits.get_download_bps() != limit {
+            session.ratelimits.set_download_bps(limit);
+        }
         let stats = handle.stats();
         if let Some(e) = &stats.error {
             break Err(anyhow!("{e}"));
@@ -211,6 +236,7 @@ pub async fn run(client: &Client, job: Job, progress: Arc<Progress>, note: crate
             _ = cancel.cancelled() => break Ok(Outcome::Paused),
         }
     };
+    drop(web);
     progress.connections.store(0, Ordering::Relaxed);
     set_note(None);
     match (&outcome, job.seed) {
@@ -504,7 +530,8 @@ mod live {
     fn live_torrent() {
         tauri::async_runtime::block_on(async {
             let client = swiftdl_engine::build_client().unwrap();
-            let url = "https://releases.ubuntu.com/26.04.1/ubuntu-26.04.1-desktop-amd64.iso.torrent";
+            let url = std::env::var("SWIFTDL_TORRENT").unwrap_or("https://releases.ubuntu.com/26.04.1/ubuntu-26.04.1-desktop-amd64.iso.torrent".into());
+            let url = url.as_str();
             let info = probe(&client, url, &HeaderMap::new()).await.unwrap();
             println!("{} · {} file(s) · {} bytes", info.name, info.files.len(), info.size);
             let progress = Arc::new(Progress::default());
@@ -523,7 +550,7 @@ mod live {
                 }
                 c.cancel();
             });
-            let outcome = run(&client, job, progress.clone(), note, cancel).await.unwrap();
+            let outcome = run(&client, job, progress.clone(), note, cancel, Arc::new(SpeedLimiter::new(0))).await.unwrap();
             watch.await.unwrap();
             println!("outcome: {:?}, kept {} MB", matches!(outcome, Outcome::Paused), progress.downloaded.load(Ordering::Relaxed) / 1_000_000);
             assert!(progress.downloaded.load(Ordering::Relaxed) > 0, "nothing downloaded");

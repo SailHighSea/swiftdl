@@ -3,6 +3,9 @@ servers and CDNs do. Lets you measure what multiple connections buy you and
 test pause/resume without depending on the internet.
 
     python tools/throttle_server.py [--size-mb 64] [--rate-mb 2] [--port 8765]
+        [--max-conns 4]    refuse more than 4 downloads at once with a 503
+        [--slow-every 3]   every 3rd TCP connection crawls at --slow-kb KB/s,
+                           like a flow stuck on a bad network path
 
 Serves http://127.0.0.1:8765/test.bin (random bytes, fixed seed) with Range
 support, and prints its SHA-256 so you can verify downloads.
@@ -12,15 +15,35 @@ import argparse
 import hashlib
 import random
 import re
+import sys
+import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 CHUNK = 64 * 1024
 
 
-def make_handler(data: bytes, rate: int):
+class Server(ThreadingHTTPServer):
+    request_queue_size = 128
+
+    def handle_error(self, request, client_address):
+        # A client hanging up (its segment was stolen) is normal.
+        if not isinstance(sys.exc_info()[1], ConnectionError):
+            super().handle_error(request, client_address)
+
+
+def make_handler(data: bytes, rate: int, max_conns: int = 0, slow_every: int = 0, slow_rate: int = 20 * 1024):
+    lock = threading.Lock()
+    count = {"tcp": 0, "active": 0}
+
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
+
+        def setup(self):
+            super().setup()
+            with lock:
+                count["tcp"] += 1
+                self.rate = slow_rate if slow_every and count["tcp"] % slow_every == 0 else rate
 
         def log_message(self, *args):
             pass
@@ -51,6 +74,25 @@ def make_handler(data: bytes, rate: int):
             if self.path not in ("/test.bin", "/video.mp4"):
                 self.send_error(404)
                 return
+            with lock:
+                refused = max_conns and count["active"] >= max_conns
+                if not refused:
+                    count["active"] += 1
+            if refused:
+                self.send_response(503)
+                self.send_header("Retry-After", "2")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            try:
+                self.send_file()
+            except ConnectionError:
+                self.close_connection = True  # client hung up; that's normal
+            finally:
+                with lock:
+                    count["active"] -= 1
+
+        def send_file(self):
             is_video = self.path == "/video.mp4"
             size = len(data)
             start, end = 0, size - 1
@@ -72,18 +114,16 @@ def make_handler(data: bytes, rate: int):
             self.send_header("ETag", '"test-v1"')
             self.end_headers()
 
+            chunk = min(CHUNK, max(1024, self.rate // 10))
             began, sent, pos = time.monotonic(), 0, start
-            try:
-                while pos <= end:
-                    n = min(CHUNK, end - pos + 1)
-                    self.wfile.write(data[pos : pos + n])
-                    pos += n
-                    sent += n
-                    ahead = sent / rate - (time.monotonic() - began)
-                    if ahead > 0:
-                        time.sleep(ahead)
-            except (ConnectionResetError, BrokenPipeError, ConnectionAbortedError):
-                pass  # client hung up (e.g. its segment was stolen); that's normal
+            while pos <= end:
+                n = min(chunk, end - pos + 1)
+                self.wfile.write(data[pos : pos + n])
+                pos += n
+                sent += n
+                ahead = sent / self.rate - (time.monotonic() - began)
+                if ahead > 0:
+                    time.sleep(ahead)
 
     return Handler
 
@@ -93,12 +133,16 @@ def main():
     ap.add_argument("--size-mb", type=int, default=64)
     ap.add_argument("--rate-mb", type=float, default=2.0, help="per-connection limit, MB/s")
     ap.add_argument("--port", type=int, default=8765)
+    ap.add_argument("--max-conns", type=int, default=0, help="refuse more downloads at once than this (0: no cap)")
+    ap.add_argument("--slow-every", type=int, default=0, help="every Nth TCP connection crawls (0: none)")
+    ap.add_argument("--slow-kb", type=int, default=20, help="speed of a crawling connection, KB/s")
     a = ap.parse_args()
 
     data = random.Random(42).randbytes(a.size_mb * 1024 * 1024)
     print(f"sha256 {hashlib.sha256(data).hexdigest()}", flush=True)
     print(f"serving http://127.0.0.1:{a.port}/test.bin  ({a.size_mb} MiB, {a.rate_mb} MB/s per connection)", flush=True)
-    ThreadingHTTPServer(("127.0.0.1", a.port), make_handler(data, int(a.rate_mb * 1024 * 1024))).serve_forever()
+    handler = make_handler(data, int(a.rate_mb * 1024 * 1024), a.max_conns, a.slow_every, a.slow_kb * 1024)
+    Server(("127.0.0.1", a.port), handler).serve_forever()
 
 
 if __name__ == "__main__":

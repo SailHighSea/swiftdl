@@ -8,16 +8,20 @@
 use std::fs::File;
 use std::io;
 use std::sync::Mutex;
+use tokio_util::sync::CancellationToken;
 
 pub struct Segment {
     /// Where this segment began (for showing per-connection progress).
     start: u64,
     range: Mutex<(u64, u64)>,
+    /// Fires when the last byte is written, so that a second connection on
+    /// the same segment stops at once.
+    done: CancellationToken,
 }
 
 impl Segment {
     pub fn new(pos: u64, end: u64) -> Self {
-        Self { start: pos, range: Mutex::new((pos, end)) }
+        Self { start: pos, range: Mutex::new((pos, end)), done: CancellationToken::new() }
     }
 
     pub fn range(&self) -> (u64, u64) {
@@ -36,19 +40,33 @@ impl Segment {
         end.saturating_sub(pos)
     }
 
-    /// Writes as much of `data` as still belongs to this segment, straight
-    /// to its final offset in the file. Returns `false` once the segment is
-    /// complete (possibly early, because its tail was stolen), telling the
-    /// caller to drop the connection.
-    pub fn write(&self, file: &File, data: &[u8]) -> io::Result<bool> {
+    /// Resolves once the segment is complete.
+    pub async fn finished(&self) {
+        self.done.cancelled().await;
+    }
+
+    /// Writes `data`, which begins at file offset `at`, straight to its final
+    /// place. Two connections may race on one segment, so whatever the other
+    /// one already wrote is skipped, and so is anything past the end (a tail
+    /// that was stolen). Returns `false` once the segment is complete,
+    /// telling the caller to drop the connection.
+    pub fn write_at(&self, file: &File, at: u64, data: &[u8]) -> io::Result<bool> {
         let mut r = self.range.lock().unwrap();
         let (pos, end) = *r;
         if pos >= end {
             return Ok(false);
         }
-        let n = (data.len() as u64).min(end - pos) as usize;
-        write_all_at(file, &data[..n], pos)?;
-        r.0 += n as u64;
+        if at > pos {
+            return Err(io::Error::other("a write would leave a gap in the file (this is a bug)"));
+        }
+        let stop = end.min(at + data.len() as u64);
+        if stop > pos {
+            write_all_at(file, &data[(pos - at) as usize..(stop - at) as usize], pos)?;
+            r.0 = stop;
+        }
+        if r.0 >= r.1 {
+            self.done.cancel();
+        }
         Ok(r.0 < r.1)
     }
 
@@ -68,9 +86,10 @@ impl Segment {
     }
 }
 
-/// Splits `[0, size)` into `n` roughly equal segments.
-pub fn initial_segments(size: u64, n: usize) -> Vec<(u64, u64)> {
-    let n = (n as u64).clamp(1, size.max(1));
+/// Splits `[0, size)` into up to `n` roughly equal segments of at least
+/// `min` bytes: on a small file, extra connections cost more than they save.
+pub fn initial_segments(size: u64, n: usize, min: u64) -> Vec<(u64, u64)> {
+    let n = (n as u64).min(size / min.max(1)).max(1);
     let chunk = size / n;
     (0..n)
         .map(|i| {
@@ -107,13 +126,34 @@ mod tests {
 
     #[test]
     fn initial_split_covers_file() {
-        let segs = initial_segments(1003, 4);
+        let segs = initial_segments(1003, 4, 1);
         assert_eq!(segs.first().unwrap().0, 0);
         assert_eq!(segs.last().unwrap().1, 1003);
         for w in segs.windows(2) {
             assert_eq!(w[0].1, w[1].0);
         }
-        assert_eq!(initial_segments(3, 8).len(), 3);
+        assert_eq!(initial_segments(3, 8, 1).len(), 3);
+        assert_eq!(initial_segments(1000, 8, 400).len(), 2);
+        assert_eq!(initial_segments(10, 8, 400), [(0, 10)]);
+        assert_eq!(initial_segments(0, 8, 400), [(0, 0)]);
+    }
+
+    #[test]
+    fn two_connections_can_share_a_segment() {
+        let path = std::env::temp_dir().join(format!("swiftdl-race-test-{}.part", std::process::id()));
+        let file = File::create(&path).unwrap();
+        let s = Segment::new(0, 10);
+        assert!(s.write_at(&file, 0, b"0123").unwrap());
+        // The other connection is behind, then overtakes, then runs past the end.
+        assert!(s.write_at(&file, 0, b"01").unwrap());
+        assert!(s.write_at(&file, 2, b"234567").unwrap());
+        assert_eq!(s.range(), (8, 10));
+        assert!(s.write_at(&file, 9, b"9").is_err(), "a gap must never be skipped over");
+        assert!(!s.write_at(&file, 4, b"456789XX").unwrap());
+        assert!(!s.write_at(&file, 4, b"4").unwrap());
+        drop(file);
+        assert_eq!(std::fs::read(&path).unwrap(), b"0123456789");
+        let _ = std::fs::remove_file(path);
     }
 
     #[test]
