@@ -2,6 +2,7 @@
 //! between the engine and the UI. All state sits behind one mutex that is
 //! never held across an `.await`.
 
+use crate::datafiles;
 use crate::settings::Settings;
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
@@ -313,12 +314,15 @@ pub struct DownloadManager {
 impl DownloadManager {
     pub fn new(app: AppHandle, data_dir: PathBuf, default_download_dir: PathBuf) -> Result<Arc<Self>> {
         std::fs::create_dir_all(&data_dir)?;
-        let mut settings: Settings = load_json(&data_dir.join("settings.json")).unwrap_or_default();
+        if let Err(e) = datafiles::backup_before(&data_dir, &crate::updater::current_tag()) {
+            crate::applog::error(format!("settings and downloads not backed up: {e:#}"));
+        }
+        let mut settings: Settings = datafiles::load(&data_dir.join("settings.json"))?;
         settings.tidy();
         if settings.download_dir.as_os_str().is_empty() {
             settings.download_dir = default_download_dir;
         }
-        let mut items: Vec<Item> = load_json(&data_dir.join("downloads.json")).unwrap_or_default();
+        let mut items: Vec<Item> = datafiles::load(&data_dir.join("downloads.json"))?;
         tidy_loaded_items(&mut items, &settings.queues);
         for item in &mut items {
             if item.status != Status::Completed && item.remaining.is_empty() {
@@ -1702,10 +1706,6 @@ fn remove_temp_files(path: &Path) {
 
 fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
-}
-
-fn load_json<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
-    serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()
 }
 
 fn save_json<T: Serialize>(path: &Path, value: &T) -> Result<()> {
