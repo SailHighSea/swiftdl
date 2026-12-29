@@ -1,6 +1,6 @@
 //! Settings, shown over the main window.
 
-use crate::app::{self, App};
+use crate::app;
 use crate::{BrowserRow, CategoryRow, MainWindow, Prefs, format, list, platform};
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use std::rc::Rc;
@@ -196,7 +196,7 @@ fn fill_browsers(w: &Prefs) {
 }
 
 fn update_note() -> String {
-    format!("You have {}. This preview doesn't install updates.", updater::current_tag())
+    format!("You have {}.", updater::current_tag())
 }
 
 pub fn open_later(tab: i32) {
@@ -227,13 +227,6 @@ fn note(set: impl FnOnce(&Prefs) + Send + 'static) {
     if let Some(main) = main_window() {
         set(&main.global::<Prefs>());
     }
-}
-
-/// A newer version turned up: the bar above the list says so.
-fn offer(a: &mut App, tag: &str) {
-    a.found_update = tag.to_string();
-    a.main.set_banner(format!("SwiftDL {tag} is available").into());
-    a.main.set_banner_about(format!("You have {}", updater::current_tag()).into());
 }
 
 fn action(name: &str) {
@@ -274,8 +267,8 @@ fn action(name: &str) {
                 app::with(|a| {
                     let text = match result {
                         Ok(Some(found)) => {
-                            offer(a, &found.tag);
-                            format!("SwiftDL {} is out. This preview doesn't install updates.", found.tag)
+                            crate::update::offer(a, &found.tag, found.can_install);
+                            format!("SwiftDL {} is out. The bar above the list has it.", found.tag)
                         }
                         Ok(None) => "You have the newest version.".into(),
                         Err(e) => e,
@@ -286,6 +279,12 @@ fn action(name: &str) {
                 });
             });
         }
+        "phone" => {
+            app::with(|a| a.connect(crate::connect::Kind::Phone, false));
+        }
+        "ai" => {
+            app::with(|a| a.connect(crate::connect::Kind::Assistant, false));
+        }
         "repo" => {
             let _ = platform::open_url(&format!("https://github.com/{}", updater::REPO));
         }
@@ -295,7 +294,7 @@ fn action(name: &str) {
             let _ = platform::open_path(&dir);
         }
         "extension-folder" => {
-            if let Some(dir) = browser::bundled_extension_dir(None) {
+            if let Some(dir) = browser::bundled_extension_dir(crate::places::resources()) {
                 let _ = platform::open_path(&dir);
             }
         }

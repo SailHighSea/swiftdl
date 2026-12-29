@@ -1,0 +1,36 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "SwiftDL",
+  "identifier": "com.swiftdl.app",
+  "mainBinaryName": "swiftdl-app",
+  "build": {},
+  "app": { "windows": [] },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "category": "Utility",
+    "shortDescription": "Fast, resumable download manager",
+    "longDescription": "SwiftDL speeds up downloads by splitting each file across many connections, resumes after crashes or network drops, and catches downloads from your browser.",
+    "icon": [
+      "../app/src-tauri/icons/32x32.png",
+      "../app/src-tauri/icons/128x128.png",
+      "../app/src-tauri/icons/128x128@2x.png",
+      "../app/src-tauri/icons/icon.icns",
+      "../app/src-tauri/icons/icon.ico"
+    ],
+    "resources": {
+      "../extension/": "extension/",
+      "gen/extension-firefox/": "extension-firefox/"
+    },
+    "windows": {
+      "webviewInstallMode": { "type": "skip" },
+      "nsis": {
+        "installMode": "currentUser",
+        "installerIcon": "../app/src-tauri/icons/icon.ico",
+        "sidebarImage": "../app/src-tauri/windows/sidebar.bmp",
+        "headerImage": "../app/src-tauri/windows/header.bmp",
+        "installerHooks": "../app/src-tauri/windows/hooks.nsh"
+      }
+    }
+  }
+}

@@ -1,27 +1,34 @@
 [package]
 name = "swiftdl-slint"
-description = "SwiftDL with a Slint interface (preview)"
-version = "0.0.0"
+description = "SwiftDL download manager"
+# Kept equal to the workspace version in ../Cargo.toml (a test checks).
+version = "0.6.7"
 edition = "2024"
 license = "MIT"
 publish = false
 
+# The name the app has always had: installers, updates and shortcuts expect it.
+[[bin]]
+name = "swiftdl-app"
+path = "src/main.rs"
+
 [dependencies]
-slint = { version = "1.19", features = ["raw-window-handle-06"] }
+slint = { version = "~1.19", features = ["raw-window-handle-06"] }
 swiftdl-core = { path = "../crates/core" }
 swiftdl-engine = { path = "../crates/engine" }
 anyhow = "1"
+dirs = "7"
 chrono = "0.4"
 serde_json = "1"
 percent-encoding = "2.3"
 tokio = { version = "1", features = ["rt-multi-thread", "time"] }
+# Opening files, links and folders.
+open = "5"
 
 [target."cfg(windows)".dependencies]
 window-vibrancy = "0.8"
 raw-window-handle = "0.6"
-# Opening files and links, and toast notifications (the Tauri app's plugins use
-# these two underneath).
-open = "5"
+# Toast notifications (the Tauri app's plugin uses this underneath).
 tauri-winrt-notification = "0.8"
 # Second-launch hand-off, the drop target, the folder picker and the taskbar.
 windows-core = "0.62"
@@ -37,20 +44,42 @@ windows = { version = "0.62", features = [
     "Win32_System_Ole",
     "Win32_System_SystemServices",
     "Win32_System_Threading",
+    "Win32_UI_HiDpi",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_Shell",
     "Win32_UI_Shell_Common",
     "Win32_UI_WindowsAndMessaging",
 ] }
 
+# Linux and macOS: moving the window (winit, through Slint), the folder picker
+# and notifications.
+[target."cfg(not(windows))".dependencies]
+slint = { version = "~1.19", features = ["unstable-winit-030"] }
+rfd = "0.17"
+notify-rust = "4"
+
+# macOS hands over magnet links and .torrent files as an event.
+[target."cfg(target_os = \"macos\")".dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", features = ["NSApplication", "NSResponder"] }
+objc2-foundation = { version = "0.3", features = ["NSArray", "NSEnumerator", "NSObject", "NSString", "NSURL"] }
+
 [build-dependencies]
 slint-build = "1.19"
+serde_json = "1"
+# The program's icon and version on Windows.
+winresource = "0.1"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
 
 # No debug info or incremental files: they filled the disk.
 [profile.dev]
 debug = 0
 incremental = false
 
-# Kept out of the main workspace while it is a preview, so its crates don't
-# reach the shipped app's Cargo.lock or CI.
+# A workspace of its own, so the Slint crates stay out of the old app's
+# Cargo.lock while both are in the repository.
 [workspace]

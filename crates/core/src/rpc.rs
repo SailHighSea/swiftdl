@@ -366,10 +366,31 @@ pub fn start(mgr: &Arc<crate::manager::DownloadManager>) {
         crate::applog::line("local API: network access needs a secret of 12 or more characters; staying on this PC");
     }
     let addr = format!("{}:{}", if lan { "0.0.0.0" } else { "127.0.0.1" }, api.api_port);
-    match serve(&addr, Arc::new(mgr.clone()), api.api_secret, lan) {
+    let backend: Arc<dyn Backend> = Arc::new(mgr.clone());
+    let listening = move |result: Result<u16, String>, addr: &str| match result {
         Ok(_) => crate::applog::line(&format!("local API listening on {addr}")),
         Err(e) => crate::applog::line(&format!("local API couldn't start on {addr}: {e}")),
+    };
+    // At once when the port is free, as the set-up screens ask right after.
+    // Taken: after an update the copy being replaced can hold it for a moment.
+    match serve(&addr, backend.clone(), api.api_secret.clone(), lan) {
+        Ok(port) => listening(Ok(port), &addr),
+        Err(_) => {
+            std::thread::spawn(move || listening(serve_when_free(&addr, backend, api.api_secret, lan, 20), &addr));
+        }
     }
+}
+
+/// [`serve`], trying up to `tries` times, half a second apart, while the
+/// address is taken.
+fn serve_when_free(addr: &str, backend: Arc<dyn Backend>, secret: String, lan: bool, tries: u32) -> Result<u16, String> {
+    for _ in 1..tries {
+        if let Ok(port) = serve(addr, backend.clone(), secret.clone(), lan) {
+            return Ok(port);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+    serve(addr, backend, secret, lan)
 }
 
 /// Starts the API on `addr` (like "127.0.0.1:6800") and returns the port it
@@ -399,6 +420,20 @@ mod tests {
             "size": 1000, "downloaded": downloaded, "status": status, "category": "Compressed", "addedAt": 1, "resumable": true,
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn waits_for_a_port_the_last_copy_still_holds() {
+        let held = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = held.local_addr().unwrap().to_string();
+        assert!(serve_when_free(&addr, Arc::new(Fake::default()), "s".into(), false, 1).is_err(), "still held");
+        let leaving = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(700));
+            drop(held);
+        });
+        let port = serve_when_free(&addr, Arc::new(Fake::default()), "s".into(), false, 10).unwrap();
+        assert!(addr.ends_with(&format!(":{port}")));
+        leaving.join().unwrap();
     }
 
     #[derive(Default)]

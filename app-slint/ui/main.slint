@@ -1,7 +1,9 @@
 // The main window: the current app's layout in its Terminal theme.
 import { Tk, Look } from "theme.slint";
-import { Base, Label, Muted, Wrapped, Icon, DragArea, Btn, SqBtn, Field, Check, Seg, Scroller, WinCtrls, Shade, Dialog } from "widgets.slint";
+import { Base, Label, Muted, Wrapped, Icon, DragArea, Btn, SqBtn, Field, Check, Seg, Scroller, WinCtrls, Shade, Dialog, KeyFocus } from "widgets.slint";
 import { SettingsDialog, Prefs } from "prefs.slint";
+import { PaletteDialog, Palette } from "palette.slint";
+import { ConnectDialog, Connect } from "connect.slint";
 import { Inspector, Details, Pair } from "inspector.slint";
 import { FileRow, PeerRow, TorrentPane } from "torrent.slint";
 import { CatIcon, SegBar } from "download.slint";
@@ -25,6 +27,7 @@ component NavItem inherits Rectangle {
         border-radius: Tk.radius;
         background: root.on ? Tk.chosen : t.has-hover && !root.item.section ? Tk.hover : transparent;
         t := TouchArea { clicked => { root.clicked(); } }
+        KeyFocus { press => { root.clicked(); } }
         HorizontalLayout {
             padding-left: 8px;
             padding-right: 8px;
@@ -158,7 +161,7 @@ component DownloadRow inherits Rectangle {
 }
 
 export component MainWindow inherits Base {
-    title: "SwiftDL (Slint preview)";
+    title: "SwiftDL";
     preferred-width: 1100px;
     preferred-height: 700px;
     min-width: 760px;
@@ -186,6 +189,8 @@ export component MainWindow inherits Base {
     in property <string> notice;
     in property <string> banner;
     in property <string> banner-about;
+    in property <string> banner-action: "Get it";
+    in property <bool> banner-busy;
     in property <string> countdown;
     in property <[string]> queues;
     in property <int> selected-count;
@@ -221,6 +226,9 @@ export component MainWindow inherits Base {
     callback minimize();
     callback pick-filter(string);
     callback search(string);
+    in property <string> undo-note;
+    callback undo();
+    in-out property <string> search-text;
     callback sort(int);
     callback click-row(int, bool, bool);
     callback open-row(int);
@@ -243,6 +251,7 @@ export component MainWindow inherits Base {
 
     // Slint reaches the clipboard through a text field: an invisible one.
     clipboard := TextInput { width: 0; height: 0; opacity: 0; }
+    public function take-focus() { keys.focus(); }
     public function copy-text(text: string) {
         clipboard.text = text;
         clipboard.select-all();
@@ -260,13 +269,11 @@ export component MainWindow inherits Base {
         key-pressed(e) => {
             if e.text == Key.Delete { return root.key("delete", e.modifiers.shift) ? accept : reject; }
             if e.text == Key.Escape { return root.key("escape", false) ? accept : reject; }
-            if e.modifiers.control && (e.text == "n" || e.text == "v" || e.text == "a") {
+            if e.modifiers.control && (e.text == "n" || e.text == "v" || e.text == "a" || e.text == "k") {
                 return root.key(e.text, false) ? accept : reject;
             }
             reject
         }
-    }
-    forward-focus: keys;
 
     if Tk.panelled: PanelView {
         x: 0;
@@ -281,6 +288,8 @@ export component MainWindow inherits Base {
         selected-count: root.selected-count;
         banner: root.banner;
         banner-about: root.banner-about;
+        banner-action: root.banner-action;
+        banner-busy: root.banner-busy;
         notice: root.notice;
         drag => { root.drag(); }
         minimize => { root.minimize(); }
@@ -288,6 +297,7 @@ export component MainWindow inherits Base {
         close-window => { root.close-window(); }
         pick-filter(k) => { root.pick-filter(k); }
         search(t) => { root.search(t); }
+        search-text <=> root.search-text;
         sort(i) => { root.sort(i); }
         click-row(id, c, s) => { keys.focus(); root.click-row(id, c, s); }
         row-menu(id, a) => { root.row-menu(id, a); }
@@ -323,6 +333,7 @@ export component MainWindow inherits Base {
                         Label { text: "SwiftDL"; font-size: 14px; font-weight: 700; overflow: clip; }
                         if Tk.term: Label { text: "_"; color: Tk.accent; font-size: 14px; font-weight: 700; overflow: clip; }
                     }
+                    VerticalLayout { alignment: center; SqBtn { name: "Command palette"; icon: @image-url("icons/search.svg"); ink: Tk.text2; clicked => { root.key("k", false); } } }
                     VerticalLayout { alignment: center; SqBtn { name: "New download"; text: Tk.term ? "[+]" : ""; icon: @image-url("icons/compose.svg"); ink: Tk.term ? Tk.accent : Tk.text2; bordered: true; clicked => { root.action("new"); } } }
                 }
             }
@@ -432,7 +443,7 @@ export component MainWindow inherits Base {
                                     border-color: Tk.border;
                                     if Tk.term: Label { x: 9px; width: 10px; text: "/"; color: Tk.accent; overflow: clip; }
                                     if !Tk.term: Icon { x: 9px; y: 7px; width: 14px; height: 14px; source: @image-url("icons/search.svg"); tint: Tk.faint; }
-                                    Field { x: Tk.term ? 14px : 22px; width: parent.width - (Tk.term ? 16px : 24px); height: 26px; y: 1px; bare: true; placeholder: Tk.term ? "search" : "Search"; edited => { root.search(self.text); } }
+                                    Field { x: Tk.term ? 14px : 22px; width: parent.width - (Tk.term ? 16px : 24px); height: 26px; y: 1px; bare: true; placeholder: Tk.term ? "search" : "Search"; text <=> root.search-text; edited => { root.search(self.text); } }
                                 }
                             }
                             VerticalLayout {
@@ -456,8 +467,8 @@ export component MainWindow inherits Base {
                             Label { text: root.banner; font-weight: 700; color: Tk.text2; font-size: 12px; }
                             Muted { text: root.banner-about; horizontal-stretch: 1; }
                             VerticalLayout { alignment: center; Btn { kind: "ghost"; text: "What's new"; clicked => { root.action("release"); } } }
-                            VerticalLayout { alignment: center; Btn { kind: "ghost"; text: "Get it"; clicked => { root.action("release"); } } }
-                            VerticalLayout { alignment: center; SqBtn { name: "Skip this version"; icon: @image-url("icons/x.svg"); clicked => { root.action("skip-update"); } } }
+                            if !root.banner-busy: VerticalLayout { alignment: center; Btn { kind: "ghost"; text: root.banner-action; clicked => { root.action("install-update"); } } }
+                            if !root.banner-busy: VerticalLayout { alignment: center; SqBtn { name: "Skip this version"; icon: @image-url("icons/x.svg"); clicked => { root.action("skip-update"); } } }
                         }
                     }
                     Rectangle {
@@ -604,15 +615,37 @@ export component MainWindow inherits Base {
     }
 
     // Dialogs cover the window until answered.
+    if root.undo-note != "": Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: parent.height - self.height - 24px;
+        width: min(toast.preferred-width, parent.width - 48px);
+        height: 46px;
+        border-radius: 12px;
+        background: Tk.elev;
+        border-width: 1px;
+        border-color: Tk.border2;
+        drop-shadow-blur: 24px;
+        drop-shadow-color: Tk.shade;
+        TouchArea {}
+        toast := HorizontalLayout {
+            padding-left: 16px;
+            padding-right: 6px;
+            spacing: 12px;
+            Label { text: root.undo-note; vertical-alignment: center; horizontal-stretch: 1; min-width: 0; max-width: 360px; }
+            VerticalLayout { alignment: center; Btn { height: 34px; text: "Undo"; clicked => { root.undo(); } } }
+        }
+    }
     if Prefs.open: SettingsDialog {}
+    if Palette.open: PaletteDialog {}
+    if Connect.open: ConnectDialog {}
     if root.ask-title != "": Shade {
         Dialog {
             width: 420px;
             height: asking.preferred-height;
             asking := VerticalLayout {
-                padding: 20px;
+                padding: Tk.panelled ? 18px : 20px;
                 spacing: 8px;
-                Label { text: root.ask-title; font-size: 15px; font-weight: 700; }
+                Label { text: root.ask-title; font-size: Tk.panelled ? 16px : 15px; font-weight: Tk.panelled ? 600 : 700; }
                 Wrapped { text: root.ask-text; font-size: 13px; }
                 if root.ask-files-row: Check { text: "Also delete the file from disk"; checked <=> root.ask-files; }
                 HorizontalLayout {
@@ -657,4 +690,6 @@ export component MainWindow inherits Base {
             }
         }
     }
+    }
+    forward-focus: keys;
 }

@@ -53,6 +53,11 @@ pub struct App {
     pub minis: HashMap<u64, (MiniTray, swiftdl_core::trayart::Look)>,
     /// Whether the main window takes dropped links yet.
     drops: bool,
+    /// Whether the main window was in front, and the link last offered.
+    pub watch: crate::watch::Watch,
+    /// Which set-up dialog is open.
+    pub connecting: crate::connect::Kind,
+    pub removal: crate::removal::Removal,
 }
 
 thread_local! {
@@ -126,8 +131,12 @@ macro_rules! dress {
 }
 pub(crate) use dress;
 
+#[cfg(not(windows))]
+fn accept_drops(_: &mut App) {}
+
 /// Lets links and .torrent files be dragged onto the main window. The native
 /// window must exist; hiding keeps it on Windows, so once is enough.
+#[cfg(windows)]
 fn accept_drops(a: &mut App) {
     if a.drops {
         return;
@@ -176,6 +185,9 @@ impl App {
             handoffs: HashMap::new(),
             minis: HashMap::new(),
             drops: false,
+            watch: Default::default(),
+            removal: Default::default(),
+            connecting: Default::default(),
         }
     }
 
@@ -212,7 +224,8 @@ impl App {
         self.visible.lock().unwrap().insert("main".into(), true);
     }
 
-    pub fn quit(&self) {
+    pub fn quit(&mut self) {
+        self.commit_removal();
         self.mgr.save();
         let _ = slint::quit_event_loop();
     }

@@ -1,6 +1,6 @@
 // Settings, drawn over the main window as in the current app.
 import { Look, Tk } from "theme.slint";
-import { Label, Muted, Wrapped, Icon, Btn, SqBtn, Field, Area, Toggle, Seg, Stepper, Group, SetRow, SetCol, Scroller, Shade, Dialog } from "widgets.slint";
+import { Label, Muted, Wrapped, Icon, Btn, SqBtn, Field, Area, Toggle, Seg, Stepper, Group, SetRow, SetCol, Scroller, Shade, Dialog, KeyFocus } from "widgets.slint";
 
 export struct CategoryRow { name: string, folder: string, types: string }
 export struct BrowserRow { id: string, name: string, about: string, installed: bool, can-add: bool }
@@ -98,6 +98,7 @@ component LookCard inherits Rectangle {
     accessible-enabled: root.available;
     accessible-action-default => { if root.available { Prefs.look = root.key; } }
     TouchArea { clicked => { if root.available { Prefs.look = root.key; } } }
+    KeyFocus { enabled: root.available; round: root.border-radius; press => { Prefs.look = root.key; } }
     VerticalLayout {
         padding: 6px;
         padding-bottom: 8px;
@@ -118,12 +119,12 @@ component LookCard inherits Rectangle {
 
 component General inherits VerticalLayout {
     spacing: 14px;
-    Heading { text: "General"; }
+    if !Tk.panelled: Heading { text: "General"; }
     Group {
         SetCol {
             first: true;
             title: "Theme";
-            about: "This preview draws Terminal, Default and Panel; the classic themes are still to be matched. Your choice is kept.";
+            about: "The classic themes aren't drawn yet and show as Terminal. Your choice is kept.";
             HorizontalLayout {
                 spacing: 8px;
                 LookCard { key: "terminal"; name: "Terminal"; available: true; }
@@ -183,7 +184,7 @@ component General inherits VerticalLayout {
         SetCol { title: "Sponsor segments"; about: "Sponsor reads in YouTube videos, found by SponsorBlock"; Seg { options: ["Keep", "Mark as chapters", "Cut out"]; current <=> Prefs.sponsor-index; } }
         SetRow { title: "Title and cover"; about: "Save the title, channel, chapters and thumbnail into video and music files"; Toggle { name: "Title and cover"; checked <=> Prefs.embed-info; } }
         SetRow { title: "Notifications"; about: "Notify me when a download finishes"; Toggle { name: "Notifications"; checked <=> Prefs.notify; } }
-        SetRow { title: "Watch the clipboard"; about: "Saved, but this preview doesn't watch the clipboard yet"; Toggle { name: "Watch the clipboard"; checked <=> Prefs.watch-clipboard; } }
+        SetRow { title: "Watch the clipboard"; about: "When you come back to SwiftDL after copying a download link, offer to download it"; Toggle { name: "Watch the clipboard"; checked <=> Prefs.watch-clipboard; } }
         SetRow { title: "Ignored file types"; about: "The browser keeps these, like pdf, jpg"; Field { width: 190px; placeholder: "None"; text <=> Prefs.ignored-types; } }
         SetRow { title: "Unpack archives"; about: "When a .zip, .tar.gz or .7z finishes, unpack it into a folder beside it"; Toggle { name: "Unpack archives"; checked <=> Prefs.extract; } }
     }
@@ -213,7 +214,7 @@ component General inherits VerticalLayout {
 
 component Speed inherits VerticalLayout {
     spacing: 14px;
-    Heading { text: "Speed"; }
+    if !Tk.panelled: Heading { text: "Speed"; }
     Group {
         SetRow { first: true; title: "Connections per download"; about: "More connections are faster on servers that limit each one"; Stepper { maximum: 32; value <=> Prefs.connections; } }
         SetRow { title: "Simultaneous downloads"; about: "Others wait in the queue"; Stepper { maximum: 10; value <=> Prefs.max-concurrent; } }
@@ -249,9 +250,9 @@ component Speed inherits VerticalLayout {
         SetRow { title: "Network address"; about: "Send downloads out only from this address, such as your VPN's. If it goes away, downloads stop instead of using another route. Restart SwiftDL to apply."; Field { width: 190px; placeholder: "Any"; text <=> Prefs.bind-address; } }
     }
     Heading { text: "AI assistants"; }
-    Group { SetRow { first: true; title: "Connect an AI assistant"; about: "Not available in this preview"; Btn { text: "Set up…"; enabled: false; } } }
+    Group { SetRow { first: true; title: "Connect an AI assistant"; about: "Let an assistant like Claude add and check downloads"; Btn { text: "Set up…"; clicked => { Prefs.action("ai"); } } } }
     Heading { text: "Your phone"; }
-    Group { SetRow { first: true; title: "Connect your phone"; about: "Not available in this preview yet"; Btn { text: "Show code…"; enabled: false; } } }
+    Group { SetRow { first: true; title: "Connect your phone"; about: "Send links from your phone on the same Wi-Fi"; Btn { text: "Show code…"; clicked => { Prefs.action("phone"); } } } }
     Heading { text: "Local API"; }
     Group {
         SetRow { first: true; title: "aria2-compatible API"; about: "Lets tools like AriaNg and scripts control SwiftDL. Local only, and every call needs the secret. Restart SwiftDL to apply."; Toggle { name: "aria2-compatible API"; checked <=> Prefs.api-enabled; } }
@@ -352,7 +353,7 @@ component About inherits VerticalLayout {
     }
     Group {
         SetRow { first: true; title: "Updates"; about: Prefs.update-note; Btn { text: "Check for updates"; enabled: !Prefs.checking; clicked => { Prefs.action("check-update"); } } }
-        SetRow { title: "Check automatically"; about: "Saved, but this preview only checks when you ask"; Toggle { name: "Check automatically"; checked <=> Prefs.auto-update; } }
+        SetRow { title: "Check automatically"; about: "Says when a new release is out"; Toggle { name: "Check automatically"; checked <=> Prefs.auto-update; } }
         SetCol { title: "Check interval"; about: "How often to look for a newer release"; Seg { options: ["Every hour", "Every 6 hours", "Every 12 hours", "Every 24 hours"]; current <=> Prefs.interval-index; } }
         SetRow { title: "Include dev builds"; about: "Get early versions (pre-releases) too. They may be less stable."; Toggle { name: "Include dev builds"; checked <=> Prefs.dev-builds; } }
     }
@@ -364,11 +365,11 @@ component About inherits VerticalLayout {
 
 export component SettingsDialog inherits Shade {
     Dialog {
-        width: min(780px, parent.width - 48px);
-        height: min(540px, parent.height - 48px);
+        width: min(Tk.panelled ? 640px : 780px, parent.width - (Tk.panelled ? 32px : 48px));
+        height: min(Tk.panelled ? 680px : 540px, parent.height - (Tk.panelled ? 32px : 48px));
         HorizontalLayout {
             padding: 1px;
-            Rectangle {
+            if !Tk.panelled: Rectangle {
                 width: 200px;
                 border-top-left-radius: Tk.card;
                 border-bottom-left-radius: Tk.card;
@@ -387,6 +388,7 @@ export component SettingsDialog inherits Shade {
                         accessible-action-default => { Prefs.tab = i; page.top(); }
                         background: Prefs.tab == i ? Tk.active : t.has-hover ? Tk.hover : transparent;
                         t := TouchArea { clicked => { Prefs.tab = i; page.top(); } }
+                        KeyFocus { press => { Prefs.tab = i; page.top(); } }
                         HorizontalLayout {
                             padding-left: 10px;
                             spacing: 10px;
@@ -404,8 +406,21 @@ export component SettingsDialog inherits Shade {
                 Rectangle { x: parent.width - 1px; width: 1px; background: Tk.border; }
             }
             VerticalLayout {
+                if Tk.panelled: HorizontalLayout {
+                    padding-left: 18px;
+                    padding-right: 12px;
+                    padding-top: 12px;
+                    Label { text: "Settings"; font-size: 16px; font-weight: 600; horizontal-stretch: 1; vertical-alignment: center; }
+                    SqBtn { width: 34px; height: 34px; name: "Close settings"; icon: @image-url("icons/x.svg"); clicked => { Prefs.cancel(); } }
+                }
+                if Tk.panelled: HorizontalLayout {
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    padding-top: 8px;
+                    Seg { options: ["General", "Speed", "Browser", "About"]; current <=> Prefs.tab; picked(i) => { page.top(); } }
+                }
                 page := Scroller {
-                    pad: 28px;
+                    pad: Tk.panelled ? 16px : 28px;
                     vertical-stretch: 1;
                     if Prefs.tab == 0: General {}
                     if Prefs.tab == 1: Speed {}
@@ -417,7 +432,7 @@ export component SettingsDialog inherits Shade {
                     padding: 12px;
                     padding-left: 16px;
                     spacing: 8px;
-                    Muted { text: Prefs.preview ? "Preview: Windows integration is not changed" : ""; horizontal-stretch: 1; }
+                    Muted { text: Prefs.preview ? "Sandbox: nothing is registered with this computer" : ""; horizontal-stretch: 1; }
                     Btn { text: "Cancel"; clicked => { Prefs.cancel(); } }
                     Btn { text: "Save"; kind: "primary"; clicked => { Prefs.save(); } }
                 }

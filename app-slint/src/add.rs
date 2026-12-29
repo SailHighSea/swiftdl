@@ -2,7 +2,7 @@
 
 use crate::app::{self, dress};
 use crate::{Choice, LinksWindow, NewWindow, format, handoff, platform};
-use slint::{CloseRequestResponse, ComponentHandle, Model, ModelRc, VecModel};
+use slint::{CloseRequestResponse, ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use swiftdl_core::manager::AddRequest;
@@ -12,6 +12,8 @@ pub struct NewDownload {
     pub window: NewWindow,
     /// Counts address changes, so a slow answer for an old one is dropped.
     asked: u64,
+    /// The person picked a folder, so a change of type leaves it alone.
+    dir_picked: bool,
 }
 
 #[derive(Default)]
@@ -20,6 +22,37 @@ enum Looked {
     Nothing,
     File(actions::ProbeInfo),
     Failed(String),
+}
+
+/// The types Panel's composer offers, as the current app lists them.
+const TYPES: [&str; 8] = ["Video", "Music", "Programs", "Compressed", "Torrents", "Documents", "Images", "Other"];
+
+/// A checksum and mirrors, ready for the request.
+type Extras = (Option<String>, Vec<String>);
+/// The field that is wrong, and why.
+type Wrong = (&'static str, &'static str);
+
+/// The checksum and mirrors typed under "More options", or which of the two
+/// is wrong and why.
+fn extras(checksum: &str, mirrors: &str) -> Result<Extras, Wrong> {
+    let sum = checksum.trim().to_ascii_lowercase();
+    if !sum.is_empty() && !(sum.len() == 64 && sum.chars().all(|c| c.is_ascii_hexdigit())) {
+        return Err(("checksum", "A SHA-256 is 64 letters and digits"));
+    }
+    let mirrors: Vec<String> = mirrors.split(|c: char| c.is_whitespace() || c == ',').filter(|m| !m.is_empty()).map(str::to_string).collect();
+    let web = |m: &String| {
+        let lower = m.to_ascii_lowercase();
+        ["http://", "https://"].iter().any(|p| lower.len() > p.len() && lower.starts_with(p))
+    };
+    if !mirrors.iter().all(web) {
+        return Err(("mirrors", "Mirrors are http(s) links, separated by spaces or commas"));
+    }
+    Ok(((!sum.is_empty()).then_some(sum), mirrors))
+}
+
+fn set_category(w: &NewWindow, category: &str) {
+    w.set_category(category.into());
+    w.set_type_index(TYPES.iter().position(|t| *t == category).unwrap_or(TYPES.len() - 1) as i32);
 }
 
 fn model<T: Clone + 'static>(items: Vec<T>) -> ModelRc<T> {
@@ -60,6 +93,8 @@ fn clear_found(w: &NewWindow) {
     w.set_folder("".into());
     w.set_folder_label("".into());
     w.set_duplicate("".into());
+    w.set_sub("".into());
+    w.set_bad("".into());
 }
 
 /// Whether a link needs choices the composer doesn't offer.
@@ -90,7 +125,8 @@ fn open(label: String, url: Option<String>) -> Result<(), slint::PlatformError> 
         let settings = a.settings_now();
         let address = url.unwrap_or_default();
         window.set_address(address.as_str().into());
-        let add = NewDownload { window: window.clone_strong(), asked: 0 };
+        window.set_types(model(TYPES.iter().map(|t| SharedString::from(*t)).collect()));
+        let add = NewDownload { window: window.clone_strong(), asked: 0, dir_picked: false };
         let _ = window.show();
         platform::to_front(window.window());
         dress!(&window, &settings);
@@ -127,6 +163,7 @@ fn check(label: &str) {
             return None;
         }
         add.asked += 1;
+        add.dir_picked = false;
         clear_found(w);
         w.set_busy(true);
         w.set_host(format::host(&url).into());
@@ -185,7 +222,10 @@ fn show_found(label: &str, asked: u64, found: Looked) {
             Looked::File(info) => {
                 let connections = mgr.settings().connections;
                 w.set_size_text(info.size.map_or_else(|| "Size unknown".into(), format::size).into());
-                w.set_category(mgr.category(&info.filename).into());
+                set_category(&w, &mgr.category(&info.filename));
+                let size = info.size.map_or_else(|| "Unknown size".into(), format::size);
+                let resume = if info.resumable { "can pause and resume" } else { "can't pause and resume" };
+                w.set_sub(format!("{size} · {} · {resume}", w.get_host()).into());
                 w.set_connections(if info.resumable { format!("⚡ Up to {connections} connections") } else { "⚡ Can't resume · 1 connection".into() }.into());
                 w.set_name(info.filename.into());
                 set_folder(&w, &info.dir);
@@ -200,7 +240,8 @@ fn show_found(label: &str, asked: u64, found: Looked) {
                         w.set_name(name_from_url(&url).into());
                     }
                     let category = mgr.category(&w.get_name());
-                    w.set_category(category.as_str().into());
+                    set_category(&w, &category);
+                    w.set_sub(format!("Unknown size · {}", w.get_host()).into());
                     set_folder(&w, &mgr.default_dir(&category));
                     w.set_ready(true);
                 }
@@ -214,6 +255,15 @@ fn add_it(label: &str, start: bool) {
     let added = app::with(|a| {
         let Some(add) = a.adds.get(label) else { return false };
         let w = &add.window;
+        let (checksum, mirrors) = match extras(&w.get_checksum(), &w.get_mirrors()) {
+            Ok(found) => found,
+            Err((field, why)) => {
+                w.set_more(true);
+                w.set_bad(field.into());
+                w.set_problem(why.into());
+                return false;
+            }
+        };
         let request = AddRequest {
             url: w.get_address().trim().to_string(),
             filename: clean_name_keeping(w.get_name().trim()),
@@ -224,8 +274,8 @@ fn add_it(label: &str, start: bool) {
             format: None,
             subtitles: None,
             size: None,
-            checksum: None,
-            mirrors: vec![],
+            checksum,
+            mirrors,
             torrent_files: None,
             torrent_prio: vec![],
         };
@@ -296,7 +346,36 @@ fn wire(window: &NewWindow, label: String) {
         let Some(Some(window)) = app::with(|a| a.adds.get(&l).map(|add| add.window.clone_strong())) else { return };
         if let Some(dir) = platform::pick_folder(window.window(), &window.get_folder()) {
             set_folder(&window, &dir);
+            app::with(|a| {
+                if let Some(add) = a.adds.get_mut(&l) {
+                    add.dir_picked = true;
+                }
+            });
         }
+    });
+    let l = label.clone();
+    window.on_type_picked(move |at| {
+        app::with(|a| {
+            let mgr = a.mgr.clone();
+            let Some(add) = a.adds.get(&l) else { return };
+            let Some(name) = TYPES.get(at.max(0) as usize) else { return };
+            set_category(&add.window, name);
+            if !add.dir_picked {
+                set_folder(&add.window, &mgr.default_dir(name));
+            }
+        });
+    });
+    let weak = window.as_weak();
+    window.on_fit(move || {
+        let weak = weak.clone();
+        // Once the layout has settled.
+        slint::Timer::single_shot(std::time::Duration::from_millis(30), move || {
+            if let Some(w) = weak.upgrade()
+                && w.global::<crate::Look>().get_name() == "panel"
+            {
+                w.window().set_size(slint::LogicalSize::new(500.0, w.get_want_height().min(640.0)));
+            }
+        });
     });
     let l = label.clone();
     window.on_add(move |start| add_it(&l, start));
@@ -487,5 +566,24 @@ mod tests {
         let path = |p: &str| folder_label(std::path::Path::new(p));
         assert_eq!(path("C:/Users/me/Downloads/Video"), "Downloads / Video");
         assert_eq!(path("Downloads"), "Downloads");
+    }
+}
+
+#[cfg(test)]
+mod extras_tests {
+    use super::extras;
+
+    #[test]
+    fn checks_the_sum_and_the_mirrors() {
+        assert_eq!(extras("  ", ""), Ok((None, vec![])));
+        let sum = "AB".repeat(32);
+        let (got, mirrors) = extras(&sum, "https://a.test/x, http://b.test/x\nHTTPS://c.test/x").unwrap();
+        assert_eq!((got, mirrors.len()), (Some("ab".repeat(32)), 3));
+        for sum in ["abc", &"g".repeat(64), "é"] {
+            assert_eq!(extras(sum, "").unwrap_err().0, "checksum", "{sum}");
+        }
+        for mirrors in ["ftp://a.test/x", "a.test", "https://", "é"] {
+            assert_eq!(extras("", mirrors).unwrap_err().0, "mirrors", "{mirrors}");
+        }
     }
 }

@@ -109,6 +109,14 @@ pub struct UpdateInfo {
     digest: Option<String>,
 }
 
+impl UpdateInfo {
+    /// A made-up release, for the interfaces' tests.
+    #[doc(hidden)]
+    pub fn sample(tag: &str) -> Self {
+        Self { tag: tag.into(), url: String::new(), prerelease: false, asset: None, size: 0, can_install: false, digest: None }
+    }
+}
+
 /// The lowercase hex of a `sha256:<hex>` digest; anything else is refused.
 fn parse_digest(raw: &str) -> Option<String> {
     let (algo, hex) = raw.split_once(':')?;

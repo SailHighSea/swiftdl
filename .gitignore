@@ -2,6 +2,7 @@
 /extension-key.pem
 node_modules/
 /app/src-tauri/gen/
+/app-slint/gen/
 /.claude/
 /test/
 

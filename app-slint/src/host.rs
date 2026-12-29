@@ -2,7 +2,7 @@
 //! it hands everything to the interface thread.
 
 use crate::app::{self, App, Visible};
-use crate::{add, platform, progress};
+use crate::{add, platform, progress, update};
 use std::path::Path;
 use swiftdl_core::Host;
 use swiftdl_core::manager::Item;
@@ -24,7 +24,7 @@ impl Host for SlintHost {
     fn downloads_changed(&self, items: &[Item], windows: &[(u64, String)]) {
         let (items, windows) = (items.to_vec(), windows.to_vec());
         ui(move |a| {
-            a.items = items;
+            a.set_items(items);
             a.sample();
             a.refresh_list();
             a.refresh_downloads(&windows);
@@ -47,8 +47,8 @@ impl Host for SlintHost {
         });
     }
 
-    fn updates_found(&self, _: Found) {
-        // The preview makes no automatic checks.
+    fn updates_found(&self, found: Found) {
+        ui(move |a| update::found_automatically(a, found.app()));
     }
 
     fn notify(&self, title: &str, body: &str) {

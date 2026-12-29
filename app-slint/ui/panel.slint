@@ -1,7 +1,7 @@
 // The Panel theme's main window (app/ui/panel.html): tabs along the top and
 // the downloads in groups below.
 import { Tk } from "theme.slint";
-import { Label, Muted, Wrapped, Icon, DragArea, Btn, SqBtn, Field, Seg, Drop, Scroller, WinCtrls } from "widgets.slint";
+import { Label, Muted, Wrapped, Icon, DragArea, Btn, SqBtn, Field, Seg, Drop, Scroller, WinCtrls, KeyFocus } from "widgets.slint";
 import { CatIcon } from "download.slint";
 import { Row, Nav, Pics, Opened } from "rows.slint";
 
@@ -13,7 +13,8 @@ component Tab inherits Rectangle {
     horizontal-stretch: 0;
     min-width: face.preferred-width;
     border-radius: 9px;
-    background: root.on ? Tk.active : t.has-hover ? Tk.hover : transparent;
+    // The chosen tab's fill is the highlight that slides behind the tabs.
+    background: !root.on && t.has-hover ? Tk.hover : transparent;
     accessible-role: button;
     accessible-label: root.item.label;
     accessible-action-default => { root.clicked(); }
@@ -26,6 +27,7 @@ component Tab inherits Rectangle {
         if root.item.category == "" && root.item.count > 0: Label { text: root.item.count; color: Tk.muted; font-size: 12px; overflow: clip; }
     }
     t := TouchArea { clicked => { root.clicked(); } }
+    KeyFocus { round: root.border-radius; press => { root.clicked(); } }
 }
 
 component Option inherits HorizontalLayout {
@@ -110,6 +112,7 @@ component More inherits VerticalLayout {
             }
         }
         Rectangle { horizontal-stretch: 1; }
+        if root.it.main-action == "open": Btn { height: 34px; kind: "ghost"; text: "Delete file…"; clicked => { root.act("delete-files"); } }
         Btn { height: 34px; kind: "ghost"; text: "Remove"; clicked => { root.act("remove"); } }
     }
 }
@@ -129,6 +132,8 @@ component Item inherits Rectangle {
     property <color> tile: Tk.category(entry.category);
     property <bool> bars: entry.key != "completed" && entry.key != "queued";
     height: column.preferred-height;
+    animate height { duration: 180ms; easing: ease-out; }
+    clip: true;
     border-radius: 12px;
     border-width: entry.open ? 1px : 0px;
     border-color: Tk.border;
@@ -161,7 +166,8 @@ component Item inherits Rectangle {
                     MenuItem { title: "Download again"; activated => { root.menu("restart"); } }
                     MenuItem { title: "Copy address"; activated => { root.menu("copy"); } }
                     MenuSeparator {}
-                    MenuItem { title: "Remove…"; activated => { root.menu("remove"); } }
+                    MenuItem { title: "Remove"; activated => { root.menu("remove"); } }
+                    MenuItem { title: "Delete file…"; enabled: root.entry.finished; activated => { root.menu("delete-files"); } }
                 }
             }
             Rectangle {
@@ -221,10 +227,15 @@ export component PanelView inherits Rectangle {
     in property <int> selected-count;
     in property <string> banner;
     in property <string> banner-about;
+    in property <string> banner-action;
+    in property <bool> banner-busy;
     in property <string> notice;
     in property <Opened> opened;
     in property <image> opened-graph;
     in property <[string]> queues;
+    // Where the chosen tab is.
+    property <length> glide-x;
+    property <length> glide-width;
 
     callback drag();
     callback toggle-row(int);
@@ -235,6 +246,7 @@ export component PanelView inherits Rectangle {
     callback close-window();
     callback pick-filter(string);
     callback search(string);
+    in-out property <string> search-text;
     callback sort(int);
     callback click-row(int, bool, bool);
     callback row-menu(int, string);
@@ -277,7 +289,7 @@ export component PanelView inherits Rectangle {
                             border-radius: Tk.radius;
                             background: Tk.btn;
                             Icon { x: 11px; y: 10px; width: 14px; height: 14px; source: @image-url("icons/search.svg"); }
-                            Field { x: 24px; y: 3px; width: parent.width - 28px; bare: true; placeholder: "Search"; edited => { root.search(self.text); } }
+                            Field { x: 24px; y: 3px; width: parent.width - 28px; bare: true; placeholder: "Search"; text <=> root.search-text; edited => { root.search(self.text); } }
                         }
                     }
                     if root.has-active || root.has-stopped: VerticalLayout {
@@ -304,11 +316,33 @@ export component PanelView inherits Rectangle {
                 Flickable {
                     horizontal-stretch: 1;
                     content-width: max(self.width, tabs.preferred-width);
+                    Rectangle {
+                        x: root.glide-x;
+                        y: 0;
+                        width: root.glide-width;
+                        height: 32px;
+                        border-radius: 9px;
+                        background: Tk.active;
+                        animate x, width { duration: 200ms; easing: ease-out; }
+                    }
                     tabs := HorizontalLayout {
                         x: 0;
                         width: self.preferred-width;
                         spacing: 2px;
                         for item in root.nav: HorizontalLayout {
+                            property <bool> chosen: root.filter == item.key;
+                            property <length> at: self.x;
+                            property <length> wide: self.width;
+                            function report() {
+                                if self.chosen {
+                                    root.glide-x = self.x;
+                                    root.glide-width = self.width;
+                                }
+                            }
+                            init => { self.report(); }
+                            changed chosen => { self.report(); }
+                            changed at => { self.report(); }
+                            changed wide => { self.report(); }
                             Tab { item: item; on: root.filter == item.key; clicked => { root.pick-filter(item.key); } }
                         }
                     }
@@ -322,8 +356,8 @@ export component PanelView inherits Rectangle {
                 height: 40px;
                 Label { text: root.banner; font-weight: 700; }
                 Muted { text: root.banner-about; horizontal-stretch: 1; }
-                VerticalLayout { alignment: center; Btn { kind: "ghost"; text: "Get it"; clicked => { root.action("release"); } } }
-                VerticalLayout { alignment: center; SqBtn { name: "Skip this version"; icon: @image-url("icons/x.svg"); clicked => { root.action("skip-update"); } } }
+                if !root.banner-busy: VerticalLayout { alignment: center; Btn { kind: "ghost"; text: root.banner-action; clicked => { root.action("install-update"); } } }
+                if !root.banner-busy: VerticalLayout { alignment: center; SqBtn { name: "Skip this version"; icon: @image-url("icons/x.svg"); clicked => { root.action("skip-update"); } } }
             }
             Rectangle {
                 vertical-stretch: 1;
@@ -370,6 +404,7 @@ export component PanelView inherits Rectangle {
                 Btn { text: "Resume"; clicked => { root.action("resume"); } }
                 Btn { text: "Pause"; clicked => { root.action("pause"); } }
                 Btn { text: "Remove"; clicked => { root.action("remove"); } }
+                Btn { text: "Delete files…"; clicked => { root.action("delete-files"); } }
             }
             if root.notice != "": HorizontalLayout { padding: 8px; padding-left: 24px; Muted { text: root.notice; } }
         }

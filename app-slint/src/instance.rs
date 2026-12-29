@@ -4,12 +4,12 @@
 
 use crate::links::forwarded_args;
 use std::cell::RefCell;
-use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError, HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::DataExchange::COPYDATASTRUCT;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    AllowSetForegroundWindow, CreateWindowExW, DefWindowProcW, FindWindowW, GetWindowThreadProcessId,
+    AllowSetForegroundWindow, CreateWindowExW, DefWindowProcW, DestroyWindow, FindWindowW, GetWindowThreadProcessId,
     RegisterClassExW, SMTO_NORMAL, SendMessageTimeoutW, WINDOW_STYLE, WM_COPYDATA, WNDCLASSEXW,
     WS_EX_TOOLWINDOW,
 };
@@ -24,6 +24,8 @@ type OnLaunch = Box<dyn Fn(Vec<String>)>;
 
 thread_local! {
     static ON_LAUNCH: RefCell<Option<OnLaunch>> = const { RefCell::new(None) };
+    /// The mutex and window that mark this as the running copy.
+    static CLAIMED: RefCell<Option<(HANDLE, HWND)>> = const { RefCell::new(None) };
 }
 
 /// Claims the app for this process. `false` means another copy already has it
@@ -34,7 +36,7 @@ pub fn claim(id: &str) -> windows::core::Result<bool> {
     // SAFETY: plain Win32 calls; the strings outlive them. The mutex and the
     // window are meant to last until the process ends.
     unsafe {
-        CreateMutexW(None, true, &HSTRING::from(format!("{id}-sim")))?;
+        let mutex = CreateMutexW(None, true, &HSTRING::from(format!("{id}-sim")))?;
         if GetLastError() == ERROR_ALREADY_EXISTS {
             forward(&class, &title);
             return Ok(false);
@@ -47,9 +49,22 @@ pub fn claim(id: &str) -> windows::core::Result<bool> {
             lpszClassName: PCWSTR(class.as_ptr()),
             ..Default::default()
         });
-        CreateWindowExW(WS_EX_TOOLWINDOW, &class, &title, WINDOW_STYLE(0), 0, 0, 0, 0, None, None, Some(instance), None)?;
+        let window = CreateWindowExW(WS_EX_TOOLWINDOW, &class, &title, WINDOW_STYLE(0), 0, 0, 0, 0, None, None, Some(instance), None)?;
+        CLAIMED.set(Some((mutex, window)));
     }
     Ok(true)
+}
+
+/// Lets another copy become the running one. Call it on the thread that
+/// claimed.
+pub fn release() {
+    if let Some((mutex, window)) = CLAIMED.take() {
+        // SAFETY: both were made by `claim` and are closed this once.
+        unsafe {
+            let _ = DestroyWindow(window);
+            let _ = CloseHandle(mutex);
+        }
+    }
 }
 
 /// Says what to do with a later launch's arguments.

@@ -299,7 +299,10 @@ impl App {
             "pause" => self.mgr.pause(&ids),
             "resume" => self.mgr.resume(&ids),
             "restart" => self.mgr.restart(&ids),
+            // Panel removes at once, with Undo; deleting files asks.
+            "remove" if !ids.is_empty() && self.mgr.settings().look == "panel" => self.remove_with_undo(ids),
             "remove" if !ids.is_empty() => self.ask_remove(ids),
+            "delete-files" => self.ask_delete(ids),
             // A row's own button does what its characters say.
             "quick" => match first.map(|i| i.status) {
                 Some(Status::Completed) => self.act("folder"),
@@ -360,6 +363,18 @@ impl App {
         }
     }
 
+    /// Panel's question before the files themselves go.
+    fn ask_delete(&mut self, ids: Vec<u64>) {
+        let items: Vec<(String, bool)> = ids.iter().filter_map(|id| self.item(*id)).map(|i| (i.filename.clone(), i.status == Status::Completed)).collect();
+        let Some((title, text, ok)) = delete_question(&items) else { return };
+        self.main.set_ask_title(title.into());
+        self.main.set_ask_text(text.into());
+        self.main.set_ask_ok(ok.into());
+        self.main.set_ask_files_row(false);
+        self.main.set_ask_files(true);
+        self.doomed = ids;
+    }
+
     /// The current app's question before anything leaves the list.
     fn ask_remove(&mut self, ids: Vec<u64>) {
         let live = ids.iter().filter_map(|id| self.item(*id)).any(|i| i.status != Status::Completed);
@@ -409,7 +424,7 @@ impl App {
         self.main.set_notice(result.err().map(|e| e.to_string()).unwrap_or_default().into());
     }
 
-    fn do_action(&mut self, action: &str) {
+    pub fn do_action(&mut self, action: &str) {
         match action {
             "new" => add::open_later(None, None),
             "details" => {
@@ -445,12 +460,51 @@ impl App {
                 self.mgr.set_skipped_update_version(self.found_update.clone());
                 self.main.set_banner("".into());
             }
+            "install-update" if self.main.get_banner_action() == "Install and restart" => crate::update::install(self),
+            "install-update" => {
+                let url = format!("https://github.com/{}/releases", swiftdl_core::updater::REPO);
+                self.report(platform::open_url(&url));
+            }
             "release" => {
                 let url = format!("https://github.com/{}/releases", swiftdl_core::updater::REPO);
                 self.report(platform::open_url(&url));
             }
             other => self.act(other),
         }
+    }
+}
+
+/// The title, text and button for deleting downloads, each given by name and
+/// whether it finished. Nothing when none did: there's no file to delete.
+fn delete_question(items: &[(String, bool)]) -> Option<(String, String, String)> {
+    let files = items.iter().filter(|i| i.1).count();
+    if files == 0 {
+        return None;
+    }
+    let rest = items.len() - files;
+    let title = if files == 1 { "Delete this file?".into() } else { format!("Delete {files} files?") };
+    let what = match items {
+        [(name, _)] => format!("“{name}” will be deleted from your computer"),
+        _ if files == 1 => "The file will be deleted from your computer".into(),
+        _ => "The files will be deleted from your computer".into(),
+    };
+    let others = if rest == 0 { String::new() } else { format!(" {rest} unfinished download{} will be cancelled too.", if rest == 1 { "" } else { "s" }) };
+    let ok = if files == 1 { "Delete file".into() } else { format!("Delete {files} files") };
+    Some((title, format!("{what} and removed from SwiftDL.{others} This can't be undone."), ok))
+}
+
+#[cfg(test)]
+mod delete_tests {
+    #[test]
+    fn deleting_names_what_goes_and_needs_a_finished_file() {
+        let one = |n: &str, done| (n.to_string(), done);
+        assert!(super::delete_question(&[one("a", false)]).is_none());
+        let (title, text, ok) = super::delete_question(&[one("a.zip", true)]).unwrap();
+        assert_eq!((title.as_str(), ok.as_str()), ("Delete this file?", "Delete file"));
+        assert!(text.starts_with("“a.zip” will be deleted"));
+        let (title, text, _) = super::delete_question(&[one("a", true), one("b", true), one("c", false)]).unwrap();
+        assert_eq!(title, "Delete 2 files?");
+        assert!(text.contains("1 unfinished download will be cancelled too."));
     }
 }
 
@@ -585,13 +639,23 @@ pub fn wire(main: &MainWindow) {
     });
     main.on_key(|key, shift| {
         app::with(|a| match key.as_str() {
+            // A focused button passes keys up: the list behind a dialog stays as it is.
+            key if key != "escape" && a.busy_with_a_dialog() => {}
             "delete" => {
-                a.act("remove");
-                if shift {
-                    a.main.set_ask_files(true);
+                let finished = a.selected.iter().any(|id| a.item(*id).is_some_and(|i| i.status == Status::Completed));
+                if a.mgr.settings().look == "panel" {
+                    a.act(if shift && finished { "delete-files" } else { "remove" });
+                } else {
+                    a.act("remove");
+                    if shift {
+                        a.main.set_ask_files(true);
+                    }
                 }
             }
+            "k" => a.open_palette(),
             "escape" => {
+                a.main.global::<crate::Palette>().set_open(false);
+                a.main.global::<crate::Connect>().set_open(false);
                 a.open = None;
                 a.selected.clear();
                 a.main.set_ask_title("".into());

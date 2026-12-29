@@ -40,6 +40,20 @@ export component DragArea inherits TouchArea {
     }
 }
 
+// Lets Tab reach a control, and Space or Enter press it. The ring shows where
+// the keyboard is; the mouse doesn't move it. Put it last in the control.
+export component KeyFocus inherits FocusScope {
+    in property <color> ring: Tk.accent;
+    in property <length> round: Tk.radius;
+    callback press();
+    focus-on-click: false;
+    key-pressed(e) => {
+        if e.text == " " || e.text == Key.Return { root.press(); return accept; }
+        reject
+    }
+    Rectangle { border-width: root.has-focus ? 2px : 0px; border-color: root.ring; border-radius: root.round; }
+}
+
 export component Btn inherits Rectangle {
     accessible-role: button;
     accessible-label: root.text;
@@ -52,7 +66,7 @@ export component Btn inherits Rectangle {
     in property <bool> has-icon;
     callback clicked();
     min-width: row.preferred-width;
-    height: 30px;
+    height: Tk.panelled ? 34px : 30px;
     horizontal-stretch: 0;
     opacity: root.enabled ? 1 : 0.4;
     border-radius: Tk.radius;
@@ -69,6 +83,11 @@ export component Btn inherits Rectangle {
         spacing: 7px;
         if root.has-icon: VerticalLayout { alignment: center; Icon { source: root.icon; tint: root.ink; width: 14px; height: 14px; } }
         Label { text: root.text; color: root.ink; font-weight: 600; overflow: clip; }
+    }
+    KeyFocus {
+        enabled: root.enabled;
+        ring: root.kind == "primary" || root.kind == "danger" ? Tk.text : Tk.accent;
+        press => { root.clicked(); }
     }
 }
 
@@ -92,6 +111,7 @@ export component SqBtn inherits Rectangle {
     touch := TouchArea { clicked => { root.clicked(); } }
     if root.text != "": Label { text: root.text; color: root.ink; horizontal-alignment: center; font-size: 12px; overflow: clip; }
     if root.text == "": Icon { source: root.icon; tint: touch.has-hover ? Tk.text : root.ink; }
+    KeyFocus { press => { root.clicked(); } }
 }
 
 export component Field inherits Rectangle {
@@ -189,6 +209,7 @@ export component Toggle inherits Rectangle {
         animate x { duration: 150ms; easing: ease-out; }
     }
     TouchArea { clicked => { root.checked = !root.checked; root.toggled(); } }
+    KeyFocus { ring: Tk.text; round: root.border-radius; press => { root.checked = !root.checked; root.toggled(); } }
 }
 
 export component Check inherits Rectangle {
@@ -222,6 +243,7 @@ export component Check inherits Rectangle {
         if root.text != "": Label { text: root.text; color: Tk.text2; }
     }
     TouchArea { clicked => { root.checked = !root.checked; root.toggled(); } }
+    KeyFocus { press => { root.checked = !root.checked; root.toggled(); } }
 }
 
 // Segmented choice: the chosen part is filled.
@@ -234,6 +256,18 @@ export component Seg inherits Rectangle {
     height: 32px;
     background: Tk.hover;
     horizontal-stretch: root.fill ? 1 : 0;
+    // Where the chosen part is, for Panel's highlight that slides there.
+    property <length> chosen-x;
+    property <length> chosen-width;
+    if Tk.panelled: Rectangle {
+        x: root.chosen-x;
+        y: 2px;
+        width: root.chosen-width;
+        height: parent.height - 4px;
+        border-radius: Tk.radius - 2px;
+        background: Tk.thumb;
+        animate x, width { duration: 200ms; easing: ease-out; }
+    }
     HorizontalLayout {
         padding: 2px;
         for option[i] in root.options: Rectangle {
@@ -243,7 +277,20 @@ export component Seg inherits Rectangle {
             accessible-label: option;
             accessible-action-default => { root.current = i; root.picked(i); }
             border-radius: Tk.radius - (Tk.term ? 0px : 2px);
-            background: root.current == i ? Tk.thumb : transparent;
+            background: root.current == i && !Tk.panelled ? Tk.thumb : transparent;
+            property <bool> chosen: root.current == i;
+            property <length> at: self.x;
+            property <length> wide: self.width;
+            function report() {
+                if self.chosen {
+                    root.chosen-x = self.x + 2px;
+                    root.chosen-width = self.width;
+                }
+            }
+            init => { self.report(); }
+            changed chosen => { self.report(); }
+            changed at => { self.report(); }
+            changed wide => { self.report(); }
             t := Label {
                 text: option;
                 horizontal-alignment: center;
@@ -252,6 +299,7 @@ export component Seg inherits Rectangle {
                 color: root.current == i ? Tk.on-chosen : touch.has-hover ? Tk.text : Tk.muted;
             }
             touch := TouchArea { clicked => { root.current = i; root.picked(i); } }
+            KeyFocus { press => { root.current = i; root.picked(i); } }
         }
     }
 }
@@ -402,7 +450,7 @@ export component Shade inherits Rectangle {
 }
 
 export component Dialog inherits Rectangle {
-    border-radius: Tk.card;
+    border-radius: Tk.panelled ? 18px : Tk.card;
     background: Tk.panel;
     border-width: 1px;
     border-color: Tk.border2;
@@ -455,6 +503,7 @@ export component Drop inherits Rectangle {
         }
     }
     touch := TouchArea { clicked => { if root.enabled { list.show(); } } }
+    KeyFocus { enabled: root.enabled; press => { list.show(); } }
     list := PopupWindow {
         x: 0;
         y: root.height + 2px;
@@ -476,6 +525,7 @@ export component Drop inherits Rectangle {
                         accessible-action-default => { root.current = i; root.picked(i); list.close(); }
                         Label { x: 10px; width: parent.width - 20px; text: option; }
                         item := TouchArea { clicked => { root.current = i; root.picked(i); } }
+                        KeyFocus { press => { root.current = i; root.picked(i); list.close(); } }
                     }
                 }
             }

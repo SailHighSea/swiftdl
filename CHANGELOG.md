@@ -6,12 +6,31 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- **The app is rebuilt with a Slint interface and no longer uses a web view.** Your downloads, settings, browser
+  extension, magnet links and start-with-system setting carry over, and the update installs over the old copy.
+- The six classic themes are not drawn yet; they show as Terminal and your choice is kept.
+- A torrent's details panel has Files, Trackers and Peers tabs (files can be skipped or reordered while it
+  downloads) and can be dragged wider. A finished download's window shows its size, time and average speed.
+- Linux and macOS: the window has no see-through backdrop, and links can't be dragged onto it.
+- Faster downloads, from upstream SwiftDL: a connection that crawls next to the others is replaced, the last pieces
+  finish sooner, small files use fewer connections, videos and stream pieces download over more connections, and
+  torrents also use the web servers they list.
+- Sleep and Shut down after all downloads finish now count down 60 seconds in the main window, with **Cancel**.
+  The window says when an action is set, and restarting SwiftDL forgets sleep and shut down.
+- SwiftDL uses much less memory in the tray: closing the main window now frees it, and opening SwiftDL builds it again
+  where it was. The current view, search and speed graph start afresh, and an unsaved dialog is discarded. Automatic
+  update checks carry on while the window is closed.
+- The browser extension's video button and quality menu have a terminal look: a "$ download" prompt, square corners
+  and an orange outline.
+- Theme and mode are chosen apart: Theme (Terminal, the default; Default; or Panel), picked
+  from a picture of each, and Mode (Auto, Light or Dark). Saved choices carry over.
+- In the Terminal look, the download window's details are a live log: a bar, percentage and speed for each part, and
+  a map of where each part sits in the file.
+
 ### Internal
 - The backend moved from the desktop app into its own crate, `crates/core`, which has no interface code; the app
   behaves as before.
-- A preview of the app with a Slint interface is in `app-slint`. It has the details panel, the browser hand-off window, the torrent file tree and per-file torrent progress, draws the Terminal, Default and Panel themes (Panel with rows that open in place and its own download card; a finished download's window shows its size, time and average speed) and is not part of
-  any release. In Terminal and Default its details panel has Files, Trackers and Peers tabs for a torrent (files can
-  be skipped or reordered while it downloads) and can be dragged wider.
 
 ### Added
 - A link that is already in your list now says so, with that download's name and state, before you add it
@@ -26,6 +45,7 @@ uses [Semantic Versioning](https://semver.org/).
   Cookies and sign-in from the old site are not sent to the new one.
 
 ### Fixed
+- The local API and phone page now start after an update, even while the copy being replaced still holds the port.
 - A torrent with several files now saves into a folder named after it, instead of leaving the files loose in the
   download folder, so Open and Show in folder work. A torrent that was partly downloaded loose carries on where it is.
 - A torrent with a single file no longer writes over a file that already has its name. It takes the next free name,
@@ -53,22 +73,6 @@ uses [Semantic Versioning](https://semver.org/).
 - Firefox installs an add-on (.xpi) from a link again; the extension no longer catches it as a download. When SwiftDL
   can't be reached, a file left to Firefox keeps its name.
 - Dev builds made after a stable release are numbered for the next version, so the updater offers them.
-
-### Changed
-- Faster downloads, from upstream SwiftDL: a connection that crawls next to the others is replaced, the last pieces
-  finish sooner, small files use fewer connections, videos and stream pieces download over more connections, and
-  torrents also use the web servers they list.
-- Sleep and Shut down after all downloads finish now count down 60 seconds in the main window, with **Cancel**.
-  The window says when an action is set, and restarting SwiftDL forgets sleep and shut down.
-- SwiftDL uses much less memory in the tray: closing the main window now frees it, and opening SwiftDL builds it again
-  where it was. The current view, search and speed graph start afresh, and an unsaved dialog is discarded. Automatic
-  update checks carry on while the window is closed.
-- The browser extension's video button and quality menu have a terminal look: a "$ download" prompt, square corners
-  and an orange outline.
-- Theme and mode are chosen apart: Theme (Terminal, the default; Default; or one of the six classic themes), picked
-  from a picture of each, and Mode (Auto, Light or Dark). Saved choices carry over.
-- In the Terminal look, the download window's details are a live log: a bar, percentage and speed for each part, and
-  a map of where each part sits in the file.
 
 ### Added
 - The download window has "Speed limit" and "When done" tabs for that one download: a limit (which can be remembered for

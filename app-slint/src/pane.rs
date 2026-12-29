@@ -121,7 +121,10 @@ impl App {
             } else {
                 let (files, prio) = tree.request();
                 match self.mgr.set_torrent_choice(id, files, prio) {
-                    Ok(()) => self.items = self.mgr.snapshot(),
+                    Ok(()) => {
+                        let items = self.mgr.snapshot();
+                        self.set_items(items);
+                    }
                     Err(e) => self.main.set_notice(e.into()),
                 }
             }

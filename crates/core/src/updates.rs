@@ -20,6 +20,13 @@ pub struct Found {
     tools: Vec<ToolUpdate>,
 }
 
+impl Found {
+    /// The newer release's tag, when there is one.
+    pub fn app(&self) -> Option<&crate::updater::UpdateInfo> {
+        self.app.as_ref()
+    }
+}
+
 static FOUND: Mutex<Found> = Mutex::new(Found { checked: false, app: None, include_dev: false, tools: Vec::new() });
 
 pub fn found() -> Found {

@@ -65,13 +65,16 @@ Get SwiftDL from the [Releases page](https://github.com/SailHighSea/swiftdl/rele
 | --- | --- |
 | **Windows** 10 and 11 (x64) | `SwiftDL_*_windows-x64-portable.zip`, run `SwiftDL.exe` |
 | **Windows on ARM** | `SwiftDL_*_windows-arm64-portable.zip` |
-| **macOS** (Apple silicon and Intel) | `SwiftDL_*_macos-universal-portable.zip`, open `SwiftDL.app` (right-click, **Open**, the first time) |
-| **Linux** (needs WebKitGTK 4.1) | `SwiftDL_*_linux-x64-portable.tar.gz`, run `./SwiftDL` |
+| **Linux** | `SwiftDL_*_linux-x64-portable.tar.gz`, run `./SwiftDL` |
 
-**Installers** come with tagged releases: Windows `.exe` or `.msi` (per user, no admin rights needed), macOS `.dmg`, and
+**Installers** come with tagged releases: Windows `.exe` or `.msi` (per user, no admin rights needed), and
 Linux `.AppImage`, `.deb` or `.rpm`.
 
-**Updates.** On Windows, **Install and restart** updates a portable copy in its own folder and leaves `data` alone. On
+**macOS** builds are not made automatically for now. A release has them only when its Release workflow was run by hand
+with "Build macOS" ticked.
+
+**Updates.** On Windows, **Install and restart** updates a portable copy in its own folder (leaving `data` alone) or runs
+the new installer. On
 macOS and Linux, download the new portable archive and copy its files over the old ones. Settings > About sets how often
 SwiftDL checks and whether it offers dev builds (named like `v0.3.1-dev1`, made from the `dev` branch). Before updating
 itself, SwiftDL checks the download against the SHA-256 digest GitHub publishes with it.
@@ -119,7 +122,8 @@ changes; it does not prove who published the file, so take both from the officia
 - An aria2-compatible API and a small web page. Off by default and protected by a secret.
 
 **Looks**
-- The Terminal theme (default), a plain one, Panel, or six classic ones; Auto, Light or Dark.
+- The Terminal theme (default), a plain one or Panel; Auto, Light or Dark. The six classic themes are not drawn yet
+  and show as Terminal.
 - On Windows: Acrylic, Mica, Mica Alt or Solid windows. Compact, Normal or Comfortable rows. Interface size 90 to 150%.
 
 ## How it works
@@ -196,45 +200,38 @@ its folder, including `data`.
 
 ## Build from source
 
-You need [Rust](https://rustup.rs), [Node.js](https://nodejs.org) and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/).
+You need [Rust](https://rustup.rs). On Linux also the headers for fontconfig, xkbcommon, Wayland and X11 (on Ubuntu:
+`libfontconfig1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-dev libxcb1-dev`).
 
 ```bash
 git clone https://github.com/SailHighSea/swiftdl
-cd swiftdl/app && npm install && npm run build && cd ..
-cargo install tauri-cli --version "^2" --locked
-cargo test --workspace
-cd app/src-tauri && cargo tauri dev
+cd swiftdl
+cargo test --workspace                                  # engine and backend
+cargo test --manifest-path app-slint/Cargo.toml         # the app
+cargo build --release --manifest-path app-slint/Cargo.toml
 ```
 
-Working on the interface only? Run `npm run dev` in `app/` and open http://localhost:5179: a simulated backend fills it
-with downloads.
+The program is `app-slint/target/release/swiftdl-app`. Put it next to an empty file named `portable` to keep its data
+beside it. Installers are made from that build with the Tauri CLI's bundler (needs [Node.js](https://nodejs.org)):
+`cd app-slint && npx @tauri-apps/cli@2 bundle`. It downloads its packaging tools the first time.
+
+Set `SWIFTDL_SANDBOX=1` to try a build without registering it with browsers, magnet links or sign-in.
 
 | Path | What it is |
 | --- | --- |
 | [`crates/engine`](crates/engine) | The download engine: probing, segmentation, resume and speed limiting |
 | [`crates/cli`](crates/cli) | `swiftdl`, a command-line downloader built on the engine |
 | [`crates/core`](crates/core) | The app's backend without an interface: download manager, settings, browser integration, updates |
-| [`app/src-tauri`](app/src-tauri) | The desktop app: windows, tray and commands |
-| [`app/ui`](app/ui) | The interface (TypeScript, Vite) |
+| [`app-slint`](app-slint) | The desktop app: windows and tray, drawn with [Slint](https://slint.dev) |
+| [`app`](app) | The earlier WebView2 app (Tauri). No longer released; kept until the Slint app has been tried |
 | [`extension`](extension) | The browser extension (Manifest V3) |
 | [`tools`](tools) | A throttled test server, a native-messaging test client and `test-build.ps1` |
 | [`packaging`](packaging) | Generates winget and Homebrew files for a release |
 
-### Slint preview (Windows)
-
-[`app-slint`](app-slint) is an unfinished version of the app that draws its own windows with [Slint](https://slint.dev)
-instead of a web view. It is not released. It draws the Terminal, Default and Panel themes, and runs only as a portable
-copy (put the exe in an empty folder next to an empty file named `portable`).
-
-```bash
-cd app-slint
-cargo test
-cargo build --release
-```
-
-It adds these dependencies (versions as of 2026-12): Slint 1.19, `window-vibrancy` 0.8, `raw-window-handle` 0.6,
-`open` 5, `tauri-winrt-notification` 0.8, `windows` 0.62, `chrono` 0.4, `serde_json` 1, `percent-encoding` 2.3 and
-`tokio` 1.
+The app's dependencies (versions as of 2026-12): Slint 1.19, `tokio` 1, `dirs` 7, `open` 5, `chrono` 0.4,
+`serde_json` 1, `percent-encoding` 2.3; on Windows `windows` 0.62, `window-vibrancy` 0.8, `raw-window-handle` 0.6 and
+`tauri-winrt-notification` 0.8; on Linux and macOS `rfd` 0.17 and `notify-rust` 4; on macOS `objc2` 0.6. `winresource`
+0.1 adds the Windows icon at build time.
 
 ## Contributing
 

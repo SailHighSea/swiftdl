@@ -221,6 +221,9 @@ fn fit(window: &DownloadWindow, others: usize) {
             let (width, height) = (if panel { 400.0 } else { 490.0 }, w.get_want_height().min(780.0));
             let window = w.window();
             let top = window.position();
+            if panel {
+                platform::round_corners(window);
+            }
             window.set_size(slint::LogicalSize::new(width, height));
             let Some(area) = platform::work_area(window).filter(|_| panel) else { return };
             let scale = window.scale_factor();

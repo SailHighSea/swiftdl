@@ -1,6 +1,6 @@
 // New download, and lists of links: the current app's composer.
 import { Tk } from "theme.slint";
-import { Base, Label, Muted, Wrapped, Icon, DragArea, Btn, SqBtn, Field, Area, Check, Seg, Scroller } from "widgets.slint";
+import { Base, Label, Muted, Wrapped, Icon, DragArea, Btn, SqBtn, Field, Area, Check, Seg, Drop, Scroller } from "widgets.slint";
 import { CatIcon } from "download.slint";
 
 export struct Choice {
@@ -15,7 +15,14 @@ component Crumbs inherits Rectangle {
     callback close();
     height: 48px;
     DragArea { drag => { root.drag(); } }
-    HorizontalLayout {
+    // Panel heads a window with its title alone.
+    if Tk.panelled: HorizontalLayout {
+        padding-left: 20px;
+        padding-right: 10px;
+        Label { text: root.current; font-size: 16px; font-weight: 600; horizontal-stretch: 1; vertical-alignment: center; }
+        VerticalLayout { alignment: center; SqBtn { width: 34px; height: 34px; name: "Close"; icon: @image-url("icons/x.svg"); clicked => { root.close(); } } }
+    }
+    if !Tk.panelled: HorizontalLayout {
         padding-left: 16px;
         padding-right: 10px;
         spacing: 8px;
@@ -53,12 +60,174 @@ component Chip inherits Rectangle {
     t := Label { text: root.text; color: root.ink; font-size: 12px; font-weight: 600; horizontal-alignment: center; }
 }
 
+// One labelled line under the file.
+component Opt inherits HorizontalLayout {
+    in property <string> key;
+    spacing: 12px;
+    height: 34px;
+    Rectangle { width: 74px; Muted { width: 100%; height: 100%; text: root.key; vertical-alignment: center; } }
+    @children
+}
+
+// The text box behind an option's field.
+component Boxed inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    in property <string> placeholder;
+    in property <bool> bad;
+    callback edited();
+    horizontal-stretch: 1;
+    height: 30px;
+    y: 2px;
+    border-radius: 8px;
+    background: Tk.btn;
+    border-width: root.bad ? 2px : 0px;
+    border-color: Tk.red;
+    input := Field { x: 0; y: 1px; width: parent.width; bare: true; placeholder: root.placeholder; edited => { root.edited(); } }
+}
+
+// Panel's New download: the link along the top, then the file it found.
+component PanelComposer inherits VerticalLayout {
+    in-out property <string> address;
+    in-out property <string> name;
+    in property <string> folder;
+    in property <string> sub;
+    in property <string> category;
+    in property <string> problem;
+    in property <bool> busy;
+    in property <bool> ready;
+    in property <string> duplicate;
+    in property <[string]> types;
+    in-out property <int> type-index;
+    in-out property <string> mirrors;
+    in-out property <string> checksum;
+    in-out property <string> bad;
+    in-out property <bool> more;
+
+    callback drag();
+    callback check();
+    callback address-edited();
+    callback browse();
+    callback type-picked(int);
+    callback add(bool);
+    callback cancel();
+    callback paste();
+    callback find();
+
+    padding: 14px;
+    Rectangle {
+        height: 38px;
+        DragArea { drag => { root.drag(); } }
+        HorizontalLayout {
+            spacing: 11px;
+            VerticalLayout { alignment: center; Image { width: 36px; height: 36px; source: @image-url("../../app/ui/public/logo.svg"); } }
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                Field {
+                    bare: true;
+                    size: 15px;
+                    height: 34px;
+                    placeholder: "Paste a link to download";
+                    text <=> root.address;
+                    edited => { root.address-edited(); }
+                    accepted => { if root.ready { root.add(true); } else { root.check(); } }
+                    init => { self.focus-it(); }
+                }
+            }
+            if root.address == "": VerticalLayout { alignment: center; Btn { text: "Paste"; clicked => { root.paste(); } } }
+            VerticalLayout { alignment: center; SqBtn { width: 34px; height: 34px; name: "Close"; icon: @image-url("icons/x.svg"); clicked => { root.cancel(); } } }
+        }
+    }
+    if root.busy || root.problem != "" || !root.ready: Rectangle {
+        height: state.preferred-height + 8px;
+        state := Wrapped {
+            x: 4px;
+            y: 8px;
+            width: parent.width - 8px;
+            text: root.problem != "" ? root.problem : root.busy ? "Checking the file…" : "You'll see the file's name and size before anything downloads.";
+            color: root.problem != "" ? Tk.red : Tk.muted;
+            font-size: 12px;
+        }
+    }
+    if root.duplicate != "": Rectangle {
+        height: dup.preferred-height + 8px;
+        dup := Wrapped { x: 4px; y: 8px; width: parent.width - 8px; text: root.duplicate; color: Tk.amber; font-size: 12px; }
+    }
+    if root.ready: VerticalLayout {
+        padding-top: 12px;
+        Rectangle {
+            height: 58px;
+            border-radius: 13px;
+            background: Tk.hover;
+            border-width: 1px;
+            border-color: Tk.border;
+            HorizontalLayout {
+                padding-left: 11px;
+                padding-right: 11px;
+                spacing: 12px;
+                VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 36px;
+                        height: 36px;
+                        border-radius: 10px;
+                        background: Tk.category(root.category).with-alpha(0.13);
+                        CatIcon { category: root.category; colorize: Tk.category(root.category); width: 18px; height: 18px; }
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    horizontal-stretch: 1;
+                    Field { bare: true; height: 24px; size: 14px; weight: 600; text <=> root.name; }
+                    HorizontalLayout { padding-left: 9px; Muted { text: root.sub; } }
+                }
+            }
+        }
+        VerticalLayout {
+            padding-top: 8px;
+            padding-left: 4px;
+            padding-right: 4px;
+            spacing: 4px;
+            Opt {
+                key: "Save to";
+                Label { text: root.folder; horizontal-stretch: 1; min-width: 0; vertical-alignment: center; }
+                VerticalLayout { alignment: center; Btn { height: 30px; text: "Change"; clicked => { root.browse(); } } }
+            }
+            HorizontalLayout {
+                alignment: start;
+                Btn { height: 32px; kind: "ghost"; text: root.more ? "Fewer options" : "More options"; has-icon: true; icon: @image-url("icons/chevdown.svg"); clicked => { root.more = !root.more; } }
+            }
+            if root.more: Opt {
+                key: "Type";
+                VerticalLayout { alignment: center; Drop { name: "Type"; height: 30px; options: root.types; current: root.type-index; picked(i) => { root.type-picked(i); } } }
+                Rectangle { horizontal-stretch: 1; }
+            }
+            if root.more: Opt {
+                key: "Mirrors";
+                Boxed { placeholder: "Other links to the same file"; text <=> root.mirrors; bad: root.bad == "mirrors"; edited => { root.bad = ""; } }
+            }
+            if root.more: Opt {
+                key: "SHA-256";
+                Boxed { placeholder: "Paste it to check the file"; text <=> root.checksum; bad: root.bad == "checksum"; edited => { root.bad = ""; } }
+            }
+        }
+    }
+    HorizontalLayout {
+        padding-top: 16px;
+        spacing: 6px;
+        Btn { kind: "ghost"; text: "Find files on a page"; clicked => { root.find(); } }
+        Rectangle { horizontal-stretch: 1; }
+        Btn { text: "Download later"; enabled: root.ready; clicked => { root.add(false); } }
+        Btn { text: "Download"; kind: "primary"; enabled: root.ready; clicked => { root.add(true); } }
+    }
+}
+
 export component NewWindow inherits Base {
     title: "New download";
-    preferred-width: 680px;
-    preferred-height: 364px;
-    min-width: 680px;
-    min-height: 364px;
+    preferred-width: Tk.panelled ? 500px : 680px;
+    preferred-height: Tk.panelled ? 150px : 364px;
+    min-width: Tk.panelled ? 500px : 680px;
+    min-height: Tk.panelled ? 140px : 364px;
     no-frame: true;
     background: Tk.panel;
 
@@ -86,8 +255,61 @@ export component NewWindow inherits Base {
     callback paste();
     callback find();
 
+    // Panel's own composer, and what only it offers.
+    in property <string> sub;
+    in property <[string]> types;
+    in-out property <int> type-index;
+    in-out property <string> mirrors;
+    in-out property <string> checksum;
+    in-out property <string> bad;
+    in-out property <bool> more;
+    callback type-picked(int);
+    // As tall as what it shows: asked for again whenever that changes.
+    out property <length> want-height;
+    changed want-height => { root.fit(); }
+    callback fit();
+
     Rectangle { border-width: 1px; border-color: Tk.border2; }
-    VerticalLayout {
+    if Tk.panelled: FocusScope {
+        capture-key-pressed(e) => {
+            if e.text == Key.Escape { root.cancel(); return accept; }
+            if e.text == Key.Return && e.modifiers.control && root.ready { root.add(true); return accept; }
+            reject
+        }
+        composer := PanelComposer {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: self.preferred-height;
+            address <=> root.address;
+            name <=> root.name;
+            folder: root.folder;
+            sub: root.sub;
+            category: root.category;
+            problem: root.problem;
+            busy: root.busy;
+            ready: root.ready;
+            duplicate: root.duplicate;
+            types: root.types;
+            type-index <=> root.type-index;
+            mirrors <=> root.mirrors;
+            checksum <=> root.checksum;
+            bad <=> root.bad;
+            more <=> root.more;
+            drag => { root.drag(); }
+            check => { root.check(); }
+            address-edited => { root.address-edited(); }
+            browse => { root.browse(); }
+            type-picked(i) => { root.type-picked(i); }
+            add(s) => { root.add(s); }
+            cancel => { root.cancel(); }
+            paste => { root.paste(); }
+            find => { root.find(); }
+            changed preferred-height => { root.want-height = self.preferred-height; }
+            init => { root.want-height = self.preferred-height; }
+        }
+    }
+    if !Tk.panelled: VerticalLayout {
         padding: 1px;
         Crumbs { current: "New download"; drag => { root.drag(); } close => { root.cancel(); } }
         VerticalLayout {
