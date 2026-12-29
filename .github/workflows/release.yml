@@ -245,7 +245,7 @@ jobs:
           gh release upload "$TAG" "$file" --clobber
 
           installers=()
-          while IFS= read -r f; do installers+=("$f"); done < <(find target -path '*release/bundle/*' -type f \
+          while IFS= read -r f; do installers+=("$f"); done < <(find target -path '*release/bundle/*' -type f -name 'SwiftDL*' \
             \( -name '*-setup.exe' -o -name '*.msi' -o -name '*.dmg' -o -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' \))
           test "${#installers[@]}" -gt 0
           gh release upload "$TAG" "${installers[@]}" --clobber
