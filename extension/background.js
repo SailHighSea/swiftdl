@@ -241,7 +241,7 @@ chrome.tabs.onUpdated.addListener((_id, info) => markBrowser(info.url));
 
 // This site sends each download to one mirror, and publishes all of its
 // mirrors for the link itself, so SwiftDL needs the link, not the mirror
-// (see app/src-tauri/src/official.rs).
+// (see crates/core/src/official.rs).
 const MIRRORED = ["download.documentfoundation.org"];
 function downloadUrl(item) {
   try { if (MIRRORED.includes(new URL(item.url).hostname)) return item.url; } catch {}

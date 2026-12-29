@@ -1,0 +1,56 @@
+[package]
+name = "swiftdl-slint"
+description = "SwiftDL with a Slint interface (preview)"
+version = "0.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]
+slint = { version = "1.19", features = ["raw-window-handle-06"] }
+swiftdl-core = { path = "../crates/core" }
+swiftdl-engine = { path = "../crates/engine" }
+anyhow = "1"
+chrono = "0.4"
+serde_json = "1"
+percent-encoding = "2.3"
+tokio = { version = "1", features = ["rt-multi-thread", "time"] }
+
+[target."cfg(windows)".dependencies]
+window-vibrancy = "0.8"
+raw-window-handle = "0.6"
+# Opening files and links, and toast notifications (the Tauri app's plugins use
+# these two underneath).
+open = "5"
+tauri-winrt-notification = "0.8"
+# Second-launch hand-off, the drop target, the folder picker and the taskbar.
+windows-core = "0.62"
+windows = { version = "0.62", features = [
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_Security",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_DataExchange",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
+    "Win32_System_Ole",
+    "Win32_System_SystemServices",
+    "Win32_System_Threading",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[build-dependencies]
+slint-build = "1.19"
+
+# No debug info or incremental files: they filled the disk.
+[profile.dev]
+debug = 0
+incremental = false
+
+# Kept out of the main workspace while it is a preview, so its crates don't
+# reach the shipped app's Cargo.lock or CI.
+[workspace]

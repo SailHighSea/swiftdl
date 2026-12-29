@@ -1,33 +1,17 @@
 // Release builds are GUI apps: no console window.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod applog;
-mod autostart;
-mod browser;
+// The backend lives in swiftdl-core; named here so `crate::media` and the like
+// keep working in the modules of the app.
+use swiftdl_core::{
+    applog, autostart, browser, grabber, manager, mcp, media, native_host, phone, rpc,
+    settings, torrent, updater, updates,
+};
+
 mod commands;
-mod datafiles;
+mod host;
 mod mainwin;
-mod manager;
-mod media;
 mod minitray;
-mod native_host;
-mod settings;
-mod torrent;
-mod batch;
-mod debrid;
-mod extract;
-mod ftp;
-mod rpc;
-mod phone;
-mod power;
-mod mcp;
-mod grabber;
-mod metalink;
-mod official;
-mod stream;
-mod updater;
-mod updates;
-mod webseed;
 mod windows;
 
 use manager::DownloadManager;
@@ -81,6 +65,8 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
 }
 
 fn main() {
+    // The backend spawns its work on Tauri's runtime.
+    swiftdl_core::rt::set(tauri::async_runtime::handle().inner().clone());
     let args: Vec<String> = std::env::args().collect();
     if native_host::is_native_host_launch(&args) {
         native_host::run();
@@ -121,7 +107,7 @@ fn main() {
             applog::line(&format!("SwiftDL {} starting on {} {}", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH));
             let data_dir = browser::data_dir();
             let downloads = app.path().download_dir().unwrap_or_else(|_| data_dir.join("Downloads"));
-            let mgr = DownloadManager::new(app.handle().clone(), data_dir.clone(), downloads)?;
+            let mgr = DownloadManager::new(Arc::new(host::TauriHost(app.handle().clone())), data_dir.clone(), downloads)?;
             applog::set_verbose(mgr.settings().debug_log);
             if let Err(e) = browser::register(&data_dir) {
                 applog::error(format!("browser integration not registered: {e:#}"));
@@ -171,6 +157,7 @@ fn main() {
             commands::restart_app,
             commands::ai_setup,
             commands::probe_url,
+            commands::duplicate_note,
             commands::probe_media,
             commands::tools_status,
             commands::install_tools,

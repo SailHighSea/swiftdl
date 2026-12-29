@@ -1,0 +1,427 @@
+// Settings, drawn over the main window as in the current app.
+import { Look, Tk } from "theme.slint";
+import { Label, Muted, Wrapped, Icon, Btn, SqBtn, Field, Area, Toggle, Seg, Stepper, Group, SetRow, SetCol, Scroller, Shade, Dialog } from "widgets.slint";
+
+export struct CategoryRow { name: string, folder: string, types: string }
+export struct BrowserRow { id: string, name: string, about: string, installed: bool, can-add: bool }
+
+export global Prefs {
+    in-out property <bool> open;
+    in-out property <int> tab;
+
+    in-out property <string> look: "terminal";
+    in-out property <int> theme-index;
+    in-out property <int> material-index;
+    in-out property <int> scale-index: 1;
+    in-out property <int> row-index: 1;
+    in-out property <string> download-dir;
+    in-out property <bool> sort-into-categories;
+    in-out property <[CategoryRow]> categories;
+    in-out property <bool> categories-open;
+    in-out property <bool> ask-before;
+    in-out property <int> video-index;
+    in-out property <string> subtitles;
+    in-out property <int> sponsor-index;
+    in-out property <bool> embed-info;
+    in-out property <bool> notify;
+    in-out property <bool> watch-clipboard;
+    in-out property <string> ignored-types;
+    in-out property <bool> extract;
+    in-out property <bool> torrent-links;
+    in-out property <int> seed-index;
+    in-out property <bool> show-progress;
+    in-out property <bool> start-with-system;
+    in-out property <bool> close-to-tray;
+
+    in-out property <int> connections: 8;
+    in-out property <int> max-concurrent: 3;
+    in-out property <string> queues;
+    in-out property <int> limit-index;
+    in-out property <string> speed-limit;
+    in-out property <string> proxy;
+    in-out property <int> debrid-index;
+    in-out property <string> debrid-token;
+    in-out property <string> bind-address;
+    in-out property <bool> api-enabled;
+    in-out property <string> api-port;
+    in-out property <string> api-secret;
+    in-out property <bool> api-lan;
+    in-out property <int> when-done-index;
+    in-out property <string> daily-start;
+    in-out property <string> daily-end;
+
+    in-out property <bool> offer-extension;
+    in property <bool> store-available;
+    in property <string> extension-state;
+    in property <string> extension-about;
+    in property <[BrowserRow]> browsers;
+
+    in property <string> version;
+    in property <string> update-note;
+    in property <bool> checking;
+    in-out property <bool> auto-update;
+    in-out property <int> interval-index;
+    in-out property <bool> dev-builds;
+    in-out property <bool> debug-log;
+    in property <string> log-path;
+    in property <string> tools-note;
+    in property <bool> preview;
+
+    callback save();
+    callback cancel();
+    callback action(string);
+}
+
+component Heading inherits Label {
+    font-size: 18px;
+    font-weight: 700;
+    height: 34px;
+    vertical-alignment: top;
+}
+
+component LookCard inherits Rectangle {
+    in property <string> key;
+    in property <string> name;
+    property <color> back: root.key == "terminal" ? (Look.dark ? #15171b : #fdfcf8) : Tk.look-back(root.key);
+    property <color> ink: root.key == "terminal" ? (Look.dark ? #ff8a1f : #a84f00) : Tk.look-ink(root.key);
+    in property <bool> available;
+    height: 94px;
+    preferred-width: 100px;
+    min-width: 0;
+    horizontal-stretch: 1;
+    opacity: root.available ? 1 : 0.45;
+    border-radius: Tk.radius;
+    border-width: Prefs.look == root.key ? 2px : 1px;
+    border-color: Prefs.look == root.key ? Tk.accent : Tk.border2;
+    accessible-role: button;
+    accessible-label: root.name;
+    accessible-enabled: root.available;
+    accessible-action-default => { if root.available { Prefs.look = root.key; } }
+    TouchArea { clicked => { if root.available { Prefs.look = root.key; } } }
+    VerticalLayout {
+        padding: 6px;
+        padding-bottom: 8px;
+        spacing: 6px;
+        Rectangle {
+            height: 56px;
+            background: root.back;
+            border-width: 1px;
+            border-color: Tk.border;
+            if root.key == "terminal": Label { x: 8px; y: 6px; height: 14px; text: "~/_"; color: root.ink; font-size: 11px; }
+            if root.key == "panel": Rectangle { x: 8px; y: 19px; width: parent.width - 16px; height: 1px; background: root.ink; }
+            Rectangle { x: 8px; y: 26px; width: (parent.width - 16px) * 0.8; height: 6px; background: root.ink; }
+            Rectangle { x: 8px; y: 37px; width: (parent.width - 16px) * 0.55; height: 6px; background: root.ink; }
+        }
+        Label { text: root.name; horizontal-alignment: center; font-size: 12px; font-weight: 600; }
+    }
+}
+
+component General inherits VerticalLayout {
+    spacing: 14px;
+    Heading { text: "General"; }
+    Group {
+        SetCol {
+            first: true;
+            title: "Theme";
+            about: "This preview draws Terminal, Default and Panel; the classic themes are still to be matched. Your choice is kept.";
+            HorizontalLayout {
+                spacing: 8px;
+                LookCard { key: "terminal"; name: "Terminal"; available: true; }
+                LookCard { key: "default"; name: "Default"; available: true; }
+                LookCard { key: "panel"; name: "Panel"; available: true; }
+                LookCard { key: "flat98"; name: "Flat 98"; }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                LookCard { key: "win98"; name: "Win98"; }
+                LookCard { key: "system7"; name: "Mac System 7"; }
+                LookCard { key: "platinum"; name: "Mac Platinum"; }
+                LookCard { key: "cde"; name: "Linux CDE"; }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                LookCard { key: "gnome2"; name: "Linux GNOME 2"; }
+                for i in 3: Rectangle { horizontal-stretch: 1; preferred-width: 100px; }
+            }
+        }
+        SetCol { title: "Mode"; about: "Auto follows your computer"; Seg { options: ["Auto", "Light", "Dark"]; current <=> Prefs.theme-index; } }
+        SetCol { title: "Material"; about: "What shows behind the window. Mica needs Windows 11."; Seg { options: ["Acrylic", "Mica", "Mica Alt", "Solid"]; current <=> Prefs.material-index; } }
+        SetCol { title: "Interface size"; about: "Makes everything in the main window larger or smaller"; Seg { options: ["90%", "100%", "110%", "125%", "150%"]; current <=> Prefs.scale-index; } }
+        SetCol { title: "Row height"; about: "How tall each download is in the list"; Seg { options: ["Compact", "Normal", "Comfortable"]; current <=> Prefs.row-index; } }
+    }
+    Group {
+        SetRow { first: true; title: "Download folder"; about: Prefs.download-dir; Btn { text: "Change…"; clicked => { Prefs.action("browse"); } } }
+        SetRow { title: "Sort by file type"; about: "Save videos, music, programs and archives into their own folders"; Toggle { name: "Sort by file type"; checked <=> Prefs.sort-into-categories; } }
+        SetRow { title: "Categories"; about: "Folders and file types for each category"; Btn { text: Prefs.categories-open ? "Done" : "Edit…"; clicked => { Prefs.categories-open = !Prefs.categories-open; } } }
+        if Prefs.categories-open: VerticalLayout {
+            padding: 16px;
+            padding-top: 4px;
+            spacing: 6px;
+            HorizontalLayout {
+                spacing: 8px;
+                Muted { text: "Category"; width: 112px; }
+                Muted { text: "Folder"; horizontal-stretch: 1; }
+                Muted { text: "File types"; horizontal-stretch: 1; }
+            }
+            for c[i] in Prefs.categories: HorizontalLayout {
+                spacing: 8px;
+                Label { text: c.name; width: 112px; font-weight: 600; }
+                Field { text: c.folder; edited => { Prefs.categories[i].folder = self.text; } }
+                Field { text: c.types; edited => { Prefs.categories[i].types = self.text; } }
+            }
+            HorizontalLayout {
+                spacing: 12px;
+                Wrapped { text: "A folder name goes inside the download folder; a full path can be anywhere. Empty saves into the download folder."; horizontal-stretch: 1; }
+                Btn { kind: "ghost"; text: "Restore defaults"; clicked => { Prefs.action("default-categories"); } }
+            }
+        }
+    }
+    Group {
+        SetRow { first: true; title: "Confirm browser downloads"; about: "Show New download before a download from the browser starts"; Toggle { name: "Confirm browser downloads"; checked <=> Prefs.ask-before; } }
+        SetCol { title: "Video links"; about: "What to do when you download a video. Skip the window to start right away."; Seg { options: ["Ask each time", "Up to 1080p", "Best available", "Audio only"]; current <=> Prefs.video-index; } }
+        SetRow { title: "Subtitles"; about: "Languages to add, like en or en, hi"; Field { width: 190px; placeholder: "None"; text <=> Prefs.subtitles; } }
+        SetCol { title: "Sponsor segments"; about: "Sponsor reads in YouTube videos, found by SponsorBlock"; Seg { options: ["Keep", "Mark as chapters", "Cut out"]; current <=> Prefs.sponsor-index; } }
+        SetRow { title: "Title and cover"; about: "Save the title, channel, chapters and thumbnail into video and music files"; Toggle { name: "Title and cover"; checked <=> Prefs.embed-info; } }
+        SetRow { title: "Notifications"; about: "Notify me when a download finishes"; Toggle { name: "Notifications"; checked <=> Prefs.notify; } }
+        SetRow { title: "Watch the clipboard"; about: "Saved, but this preview doesn't watch the clipboard yet"; Toggle { name: "Watch the clipboard"; checked <=> Prefs.watch-clipboard; } }
+        SetRow { title: "Ignored file types"; about: "The browser keeps these, like pdf, jpg"; Field { width: 190px; placeholder: "None"; text <=> Prefs.ignored-types; } }
+        SetRow { title: "Unpack archives"; about: "When a .zip, .tar.gz or .7z finishes, unpack it into a folder beside it"; Toggle { name: "Unpack archives"; checked <=> Prefs.extract; } }
+    }
+    Group {
+        SetRow { first: true; title: "Magnet links and .torrent files"; about: "Open them with SwiftDL"; Toggle { name: "Magnet links and .torrent files"; checked <=> Prefs.torrent-links; } }
+        SetCol { title: "After a torrent finishes"; about: "Sharing it back helps others download it. The download is ready either way."; Seg { options: ["Stop sharing", "Until ratio 1", "Until ratio 2", "Keep sharing"]; current <=> Prefs.seed-index; } }
+    }
+    Group {
+        SetRow { first: true; title: "Show a window for each download"; about: "Progress, connections and a \"Download complete\" summary"; Toggle { name: "Show a window for each download"; checked <=> Prefs.show-progress; } }
+        SetRow { title: "Start with Windows"; about: "Open SwiftDL in the tray when you sign in, so browser downloads are always caught"; Toggle { name: "Start with Windows"; checked <=> Prefs.start-with-system; } }
+        SetRow { title: "Keep running in the tray"; about: "Closing the window keeps downloads and browser integration going"; Toggle { name: "Keep running in the tray"; checked <=> Prefs.close-to-tray; } }
+    }
+    Group {
+        SetCol {
+            first: true;
+            title: "Video tools";
+            about: Prefs.tools-note;
+            HorizontalLayout {
+                alignment: start;
+                spacing: 8px;
+                Btn { text: "Download tools"; clicked => { Prefs.action("install-tools"); } }
+                Btn { text: "Update tools"; kind: "primary"; clicked => { Prefs.action("update-tools"); } }
+            }
+        }
+    }
+}
+
+component Speed inherits VerticalLayout {
+    spacing: 14px;
+    Heading { text: "Speed"; }
+    Group {
+        SetRow { first: true; title: "Connections per download"; about: "More connections are faster on servers that limit each one"; Stepper { maximum: 32; value <=> Prefs.connections; } }
+        SetRow { title: "Simultaneous downloads"; about: "Others wait in the queue"; Stepper { maximum: 10; value <=> Prefs.max-concurrent; } }
+        SetCol {
+            title: "Named queues";
+            about: "One per line as name = limit, for example Large files = 1. The overall simultaneous-download limit still applies. Removed queues move their downloads to Default.";
+            Area { placeholder: "Large files = 1"; text <=> Prefs.queues; }
+        }
+    }
+    Group {
+        SetCol {
+            first: true;
+            title: "Speed limit";
+            about: "Shared across all downloads";
+            Seg {
+                options: ["Off", "256 KB/s", "1.00 MB/s", "5.00 MB/s", "10.0 MB/s"];
+                current <=> Prefs.limit-index;
+                picked(i) => { Prefs.speed-limit = i == 0 ? "" : i == 1 ? "256" : i == 2 ? "1024" : i == 3 ? "5120" : "10240"; }
+            }
+            HorizontalLayout {
+                alignment: start;
+                spacing: 8px;
+                Muted { text: "Custom"; }
+                Field { width: 90px; placeholder: "—"; text <=> Prefs.speed-limit; edited => { Prefs.limit-index = -1; } }
+                Muted { text: "KB/s"; }
+            }
+        }
+    }
+    Group {
+        SetRow { first: true; title: "Proxy"; about: "Like http://127.0.0.1:8080 or socks5://127.0.0.1:1080. Empty follows your system. Restart SwiftDL to apply."; Field { width: 190px; placeholder: "None"; text <=> Prefs.proxy; } }
+        SetCol { title: "Debrid service"; about: "Links from file-hosting sites the service supports download through your account there."; Seg { options: ["Real-Debrid", "AllDebrid", "Premiumize"]; current <=> Prefs.debrid-index; } }
+        SetRow { title: "Debrid API token"; about: "From the service's account page: real-debrid.com/apitoken, alldebrid.com/apikeys or premiumize.me/account."; Field { width: 190px; password: true; placeholder: "Not used"; text <=> Prefs.debrid-token; } }
+        SetRow { title: "Network address"; about: "Send downloads out only from this address, such as your VPN's. If it goes away, downloads stop instead of using another route. Restart SwiftDL to apply."; Field { width: 190px; placeholder: "Any"; text <=> Prefs.bind-address; } }
+    }
+    Heading { text: "AI assistants"; }
+    Group { SetRow { first: true; title: "Connect an AI assistant"; about: "Not available in this preview"; Btn { text: "Set up…"; enabled: false; } } }
+    Heading { text: "Your phone"; }
+    Group { SetRow { first: true; title: "Connect your phone"; about: "Not available in this preview yet"; Btn { text: "Show code…"; enabled: false; } } }
+    Heading { text: "Local API"; }
+    Group {
+        SetRow { first: true; title: "aria2-compatible API"; about: "Lets tools like AriaNg and scripts control SwiftDL. Local only, and every call needs the secret. Restart SwiftDL to apply."; Toggle { name: "aria2-compatible API"; checked <=> Prefs.api-enabled; } }
+        SetRow { title: "Port"; about: "Open http://127.0.0.1:" + Prefs.api-port + " for the web remote"; Field { width: 190px; placeholder: "6800"; text <=> Prefs.api-port; } }
+        SetRow { title: "Secret"; about: "Used as token:SECRET in each call"; Field { width: 190px; password: true; placeholder: "Needed for the API"; text <=> Prefs.api-secret; } }
+        SetRow { title: "Allow other devices on my network"; about: "For a phone. Anyone on your Wi-Fi who knows the secret could control SwiftDL, and the connection isn't encrypted. Needs a secret of 12 or more characters."; Toggle { name: "Allow other devices on my network"; checked <=> Prefs.api-lan; } }
+    }
+    Heading { text: "Automation"; }
+    Group {
+        SetCol { first: true; title: "When all downloads finish"; about: "Happens once, then goes back to doing nothing. Before sleeping or shutting down you get 60 seconds to cancel."; Seg { options: ["Nothing", "Quit SwiftDL", "Sleep", "Shut down"]; current <=> Prefs.when-done-index; } }
+        SetCol {
+            title: "Daily download window";
+            about: "Queued downloads start only between these times (HH:MM). Running downloads continue after the window ends. Leave both empty for anytime.";
+            HorizontalLayout {
+                alignment: start;
+                spacing: 8px;
+                Field { width: 90px; placeholder: "--:--"; text <=> Prefs.daily-start; }
+                Muted { text: "to"; }
+                Field { width: 90px; placeholder: "--:--"; text <=> Prefs.daily-end; }
+            }
+        }
+    }
+}
+
+component Browser inherits VerticalLayout {
+    spacing: 14px;
+    Heading { text: "Browser extension"; }
+    Wrapped { text: "The extension sends browser downloads to SwiftDL, with your cookies so downloads behind a login work, and adds a download button to videos."; font-size: 13px; }
+    Group {
+        SetRow { first: true; title: Prefs.extension-state; about: Prefs.extension-about; }
+    }
+    Group {
+        for b[i] in Prefs.browsers: Rectangle {
+            min-height: 58px;
+            if i > 0: Rectangle { y: 0; height: 1px; background: Tk.border; }
+            HorizontalLayout {
+                padding: 10px;
+                padding-left: 16px;
+                padding-right: 16px;
+                spacing: 16px;
+                VerticalLayout {
+                    alignment: center;
+                    Image {
+                        width: 28px;
+                        height: 28px;
+                        opacity: b.installed ? 1 : 0.35;
+                        source: b.id == "chrome" ? @image-url("../../app/ui/public/browsers/chrome.svg")
+                            : b.id == "edge" ? @image-url("../../app/ui/public/browsers/edge.svg")
+                            : b.id == "firefox" ? @image-url("../../app/ui/public/browsers/firefox.svg")
+                            : b.id == "brave" ? @image-url("../../app/ui/public/browsers/brave.svg")
+                            : b.id == "vivaldi" ? @image-url("../../app/ui/public/browsers/vivaldi.svg")
+                            : @image-url("../../app/ui/public/browsers/chromium.svg");
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 4px;
+                    horizontal-stretch: 1;
+                    Label { text: b.name; font-weight: 600; }
+                    Muted { text: b.about; }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    if b.can-add: Btn { text: "Add to " + b.name; clicked => { Prefs.action("store-" + b.id); } }
+                }
+            }
+        }
+    }
+    HorizontalLayout { alignment: start; Btn { text: "Open extension folder"; clicked => { Prefs.action("extension-folder"); } } }
+    if Prefs.store-available: Group {
+        SetRow { first: true; title: "Offer the extension automatically"; about: "Supported browsers ask once, the next time they start"; Toggle { name: "Offer the extension automatically"; checked <=> Prefs.offer-extension; } }
+    }
+}
+
+component About inherits VerticalLayout {
+    spacing: 18px;
+    VerticalLayout {
+        padding-top: 24px;
+        spacing: 8px;
+        HorizontalLayout { alignment: center; Image { width: 64px; height: 64px; source: @image-url("../../app/ui/public/logo.svg"); } }
+        Label { text: "SwiftDL"; horizontal-alignment: center; font-size: 18px; font-weight: 700; }
+        Label { text: "Version " + Prefs.version; horizontal-alignment: center; font-weight: 600; }
+        Muted { text: "Fast, resumable downloads with many connections at once."; horizontal-alignment: center; font-size: 13px; }
+        Muted { text: "Free and open source."; horizontal-alignment: center; font-size: 13px; }
+        HorizontalLayout {
+            alignment: center;
+            Rectangle {
+                min-width: repo.preferred-width;
+                height: 24px;
+                TouchArea { clicked => { Prefs.action("repo"); } }
+                repo := HorizontalLayout {
+                    spacing: 6px;
+                    VerticalLayout { alignment: center; Icon { source: @image-url("icons/link.svg"); tint: Tk.accent; width: 14px; height: 14px; } }
+                    Label { text: "github.com/SailHighSea/swiftdl"; color: Tk.accent; font-weight: 600; }
+                }
+            }
+        }
+    }
+    Group {
+        SetRow { first: true; title: "Updates"; about: Prefs.update-note; Btn { text: "Check for updates"; enabled: !Prefs.checking; clicked => { Prefs.action("check-update"); } } }
+        SetRow { title: "Check automatically"; about: "Saved, but this preview only checks when you ask"; Toggle { name: "Check automatically"; checked <=> Prefs.auto-update; } }
+        SetCol { title: "Check interval"; about: "How often to look for a newer release"; Seg { options: ["Every hour", "Every 6 hours", "Every 12 hours", "Every 24 hours"]; current <=> Prefs.interval-index; } }
+        SetRow { title: "Include dev builds"; about: "Get early versions (pre-releases) too. They may be less stable."; Toggle { name: "Include dev builds"; checked <=> Prefs.dev-builds; } }
+    }
+    Group {
+        SetRow { first: true; title: "Debug log"; about: "Record more detail to help find problems. Errors and crashes are always recorded."; Toggle { name: "Debug log"; checked <=> Prefs.debug-log; } }
+        SetRow { title: "Log files"; about: Prefs.log-path; Btn { text: "Open folder"; clicked => { Prefs.action("log"); } } }
+    }
+}
+
+export component SettingsDialog inherits Shade {
+    Dialog {
+        width: min(780px, parent.width - 48px);
+        height: min(540px, parent.height - 48px);
+        HorizontalLayout {
+            padding: 1px;
+            Rectangle {
+                width: 200px;
+                border-top-left-radius: Tk.card;
+                border-bottom-left-radius: Tk.card;
+                background: Tk.group;
+                VerticalLayout {
+                    alignment: start;
+                    padding: 10px;
+                    padding-top: 16px;
+                    spacing: 1px;
+                    Label { text: "  Settings"; font-weight: 700; height: 28px; vertical-alignment: top; }
+                    for name[i] in ["General", "Speed", "Browser", "About"]: Rectangle {
+                        height: 30px;
+                        border-radius: Tk.radius;
+                        accessible-role: button;
+                        accessible-label: name;
+                        accessible-action-default => { Prefs.tab = i; page.top(); }
+                        background: Prefs.tab == i ? Tk.active : t.has-hover ? Tk.hover : transparent;
+                        t := TouchArea { clicked => { Prefs.tab = i; page.top(); } }
+                        HorizontalLayout {
+                            padding-left: 10px;
+                            spacing: 10px;
+                            VerticalLayout {
+                                alignment: center;
+                                Icon {
+                                    source: i == 0 ? @image-url("icons/sliders.svg") : i == 1 ? @image-url("icons/gauge.svg")
+                                        : i == 2 ? @image-url("icons/globe.svg") : @image-url("icons/info.svg");
+                                }
+                            }
+                            Label { text: name; font-weight: 600; color: Tk.text2; }
+                        }
+                    }
+                }
+                Rectangle { x: parent.width - 1px; width: 1px; background: Tk.border; }
+            }
+            VerticalLayout {
+                page := Scroller {
+                    pad: 28px;
+                    vertical-stretch: 1;
+                    if Prefs.tab == 0: General {}
+                    if Prefs.tab == 1: Speed {}
+                    if Prefs.tab == 2: Browser {}
+                    if Prefs.tab == 3: About {}
+                }
+                Rectangle { height: 1px; background: Tk.border; }
+                HorizontalLayout {
+                    padding: 12px;
+                    padding-left: 16px;
+                    spacing: 8px;
+                    Muted { text: Prefs.preview ? "Preview: Windows integration is not changed" : ""; horizontal-stretch: 1; }
+                    Btn { text: "Cancel"; clicked => { Prefs.cancel(); } }
+                    Btn { text: "Save"; kind: "primary"; clicked => { Prefs.save(); } }
+                }
+            }
+        }
+    }
+}

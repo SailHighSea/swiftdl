@@ -142,6 +142,7 @@ declare global { interface Window { __video?: unknown } }
   type Impl = { [K in keyof Commands]: (args: Commands[K][0]) => Commands[K][1] | Promise<Commands[K][1]> };
   const commands: Impl = {
     get_state: () => ({ items: clone(), settings: { ...settings }, pending: [], version: "0.6.7 (preview)" }),
+    duplicate_note: ({ url }) => { const same = items.find((i) => i.url === url.trim()); return same ? `Already in your list: ${same.filename} (${same.status}).` : null; },
     probe_url: async ({ url }) => {
       if (!VIDEO) await new Promise((r) => setTimeout(r, 700));
       const name = decodeURIComponent(new URL(url).pathname.split("/").filter(Boolean).pop() || "download.bin");

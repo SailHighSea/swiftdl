@@ -6,14 +6,35 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Internal
+- The backend moved from the desktop app into its own crate, `crates/core`, which has no interface code; the app
+  behaves as before.
+- A preview of the app with a Slint interface is in `app-slint`. It has the details panel, the browser hand-off window, the torrent file tree and per-file torrent progress, draws the Terminal, Default and Panel themes (Panel with rows that open in place and its own download card; a finished download's window shows its size, time and average speed) and is not part of
+  any release. In Terminal and Default its details panel has Files, Trackers and Peers tabs for a torrent (files can
+  be skipped or reordered while it downloads) and can be dragged wider.
+
 ### Added
+- A link that is already in your list now says so, with that download's name and state, before you add it
+  again (browser downloads and the New download window). You can still add it.
 - Official mirrors, found by themselves: a LibreOffice download link downloads from several of the project's mirrors
   at once, and the file is checked against its SHA-256. The command line takes `--mirror`. From upstream SwiftDL.
 - A **Minimize to tray** button on the window of a running download puts it away in the tray, with a pixel icon of its own
   showing the percentage. Click it to bring the window back; right-click to pause, resume or cancel. The window
   also comes back when the download finishes or fails, or from **Show download windows** in the tray menu.
+- A paused or failed download can carry on from another server. After **Change address**, or a click on the same file
+  elsewhere, pieces of what is already saved are compared with the new address, and it continues only if they match.
+  Cookies and sign-in from the old site are not sent to the new one.
 
 ### Fixed
+- A torrent with several files now saves into a folder named after it, instead of leaving the files loose in the
+  download folder, so Open and Show in folder work. A torrent that was partly downloaded loose carries on where it is.
+- A torrent with a single file no longer writes over a file that already has its name. It takes the next free name,
+  such as "name (1).iso", and Open and Show in folder point at it.
+- Two torrents with several files and the same name, queued together, now get a folder each instead of sharing one.
+- Adding a torrent that is already downloading or being shared now fails with a message saying so, instead of showing as
+  finished with an empty folder. Removing a finished torrent from the list also stops sharing it.
+- "Delete from disk" now deletes a torrent's files. Only the files the torrent wrote go, and a folder is removed only
+  when nothing else is left in it. Torrents finished before this change keep their files.
 - The speed limit now covers videos, streams and torrents. A download's own limit does not apply to torrents.
 - Mirrors on other sites no longer get the original site's cookies and login.
 - Large new downloads on Windows start right away instead of sitting at about 0 B/s, and a failed or paused one
@@ -42,8 +63,6 @@ uses [Semantic Versioning](https://semver.org/).
 - SwiftDL uses much less memory in the tray: closing the main window now frees it, and opening SwiftDL builds it again
   where it was. The current view, search and speed graph start afresh, and an unsaved dialog is discarded. Automatic
   update checks carry on while the window is closed.
-- macOS builds are off by default: releases carry Windows and Linux only, unless the Release workflow is run by hand
-  with "Build macOS" ticked.
 - The browser extension's video button and quality menu have a terminal look: a "$ download" prompt, square corners
   and an orange outline.
 - Theme and mode are chosen apart: Theme (Terminal, the default; Default; or one of the six classic themes), picked

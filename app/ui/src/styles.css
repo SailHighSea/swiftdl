@@ -655,3 +655,7 @@ code { font: 11.5px ui-monospace, "Cascadia Mono", "SF Mono", Consolas, monospac
 .props .queue-select { max-width: 100%; height: 24px; padding: 0 6px; font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--border-2); border-radius: 5px; }
 .props .queue-select option { background: var(--panel); color: var(--text); }
 .props .copy:focus-visible { opacity: 1; }
+
+/* Shown before adding a link that is already in the list. */
+.dup-note { color: var(--amber); font-size: 12px; margin: 6px 0; overflow-wrap: anywhere; }
+.dup-note[hidden] { display: none; }

@@ -172,6 +172,7 @@ export interface Updates { checked: boolean; app: UpdateInfo | null; includeDev:
 
 export interface Commands {
   get_state: [void, AppState];
+  duplicate_note: [{ url: string }, string | null];
   probe_url: [{ url: string; headers: Header[]; filename?: string | null }, ProbeInfo];
   probe_media: [{ url: string; headers: Header[] }, MediaInfo];
   probe_note: [void, string | null];

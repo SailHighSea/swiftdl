@@ -10,6 +10,7 @@ import type { Item, Incoming, Header, MediaInfo, TorrentInfo, AddRequest, Settin
 import { icon, CATS, catOf, catDir, bytes, speed, dur, when, esc, host, catInfo, slots, partCount, bars } from "./util";
 import { styledSelect } from "./select";
 import { TIME } from "./motion";
+import { warnDuplicate } from "../duplicate";
 
 const root = $("root"), view = $("view");
 
@@ -76,6 +77,7 @@ function ask(o: { cat: string; name: string; sub: string; url: string; quality?:
       <div class="unfold" id="c-extra" inert><div>${o.extra || ""}${row("Address", text(o.url), copyBtn)}</div></div>
     </div>
     <div class="two"><button type="button" class="btn" id="c-later" disabled>Download later</button><button type="button" class="btn primary" id="c-start" disabled>Download</button></div>`);
+  warnDuplicate($("c-err"), o.url);
 }
 const fail = (message: string) => { $("c-err").textContent = message; $("c-err").hidden = !message; };
 const SPIN = `<span class="spinner"></span>`;

@@ -5172,6 +5172,36 @@ dependencies = [
 name = "swiftdl-app"
 version = "0.6.7"
 dependencies = [
+ "anyhow",
+ "serde",
+ "serde_json",
+ "swiftdl-core",
+ "swiftdl-engine",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-dialog",
+ "tauri-plugin-notification",
+ "tauri-plugin-opener",
+ "tauri-plugin-single-instance",
+ "url",
+]
+
+[[package]]
+name = "swiftdl-cli"
+version = "0.6.7"
+dependencies = [
+ "anyhow",
+ "clap",
+ "indicatif",
+ "swiftdl-engine",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
+name = "swiftdl-core"
+version = "0.6.7"
+dependencies = [
  "aes",
  "anyhow",
  "base64 0.23.1",
@@ -5192,29 +5222,11 @@ dependencies = [
  "suppaftp",
  "swiftdl-engine",
  "tar",
- "tauri",
- "tauri-build",
- "tauri-plugin-dialog",
- "tauri-plugin-notification",
- "tauri-plugin-opener",
- "tauri-plugin-single-instance",
  "tiny_http",
  "tokio",
  "url",
  "winreg",
  "zip",
-]
-
-[[package]]
-name = "swiftdl-cli"
-version = "0.6.7"
-dependencies = [
- "anyhow",
- "clap",
- "indicatif",
- "swiftdl-engine",
- "tokio",
- "tokio-util",
 ]
 
 [[package]]

@@ -5,6 +5,7 @@ import "./styles.css";
 import { invoke, listen, currentWindow, $ } from "../api";
 import type { Item, Settings, IntegrationStatus, BrowserStatus, Incoming, ProbeInfo, Header, Status, Commands, UpdateInfo, Updates, ToolUpdate, PhoneLink } from "../api";
 import { icon, CATS, catOf, catDir, bytes, speed, dur, when, esc, host, defaultCategories, isAbsolute, slots, partCount, bars } from "./util";
+import { warnDuplicate } from "../duplicate";
 import type { Category } from "./util";
 import { buildPickers, appearanceOf, renderAppearance, onAppearance } from "../appearance";
 import type { Appearance } from "../appearance";
@@ -1002,6 +1003,7 @@ function openComposer(incoming?: ComposerInput, from: HTMLElement = $("btn-add")
   add.headers = incoming?.headers || [];
   add.suggest = incoming?.filename || "";
   $("add-url").value = incoming?.url || "";
+  warnDuplicate($("add-state"), "");
   for (const id of ["add-mirrors", "add-sum"]) { $(id).value = ""; $(id).classList.remove("bad"); }
   add.dirTouched = false;
   more(false);
@@ -1055,6 +1057,7 @@ $("add-more").onclick = () => more(!$("add-extra").classList.contains("on"));
 for (const id of ["add-mirrors", "add-sum"]) $(id).addEventListener("input", () => $(id).classList.remove("bad"));
 async function probe() {
   const url = $("add-url").value.trim();
+  warnDuplicate($("add-state"), url);
   setInfo(null);
   if (!/^(https?:\/\/|ftp:\/\/|magnet:\?)\S+/i.test(url)) { add.seq++; if (url) setState("error", "Paste a web link (http://, https:// or ftp://) or a magnet link"); else setState("idle"); return; }
   // A playlist page: choose which videos, and video or audio.

@@ -473,3 +473,7 @@ code { font: 11.5px ui-monospace, "Cascadia Mono", "SF Mono", Consolas, monospac
 .repo-link { display: inline-flex; align-items: center; gap: 6px; color: var(--accent); }
 #update-status.err { color: var(--red); }
 #update-status.ok { color: var(--green); }
+
+/* Shown before adding a link that is already in the list. */
+.dup-note { color: var(--amber); font-size: 12px; margin: 6px 0; overflow-wrap: anywhere; }
+.dup-note[hidden] { display: none; }

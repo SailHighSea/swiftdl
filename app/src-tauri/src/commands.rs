@@ -1,7 +1,9 @@
 //! Functions the UI calls through `invoke(...)`.
 
 use crate::manager::{AddRequest, DownloadManager, Incoming, Item, Status, to_header_map};
+use swiftdl_core::actions::{ProbeInfo, check_add};
 use crate::settings::Settings;
+use crate::host::ManagerApp as _;
 use serde::Serialize;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -19,16 +21,6 @@ pub struct AppState {
     version: &'static str,
 }
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ProbeInfo {
-    filename: String,
-    size: Option<u64>,
-    resumable: bool,
-    category: String,
-    dir: PathBuf,
-}
-
 #[tauri::command]
 pub fn get_state(m: Mgr) -> AppState {
     AppState { items: m.snapshot(), settings: m.settings(), pending: m.take_pending(), version: env!("CARGO_PKG_VERSION") }
@@ -36,37 +28,12 @@ pub fn get_state(m: Mgr) -> AppState {
 
 #[tauri::command]
 pub async fn probe_url(m: Mgr<'_>, url: String, headers: Vec<(String, String)>, filename: Option<String>) -> Result<ProbeInfo, String> {
-    // A POST download is never probed (a second request could be refused):
-    // the name the browser saw is all we know until it starts.
-    if crate::manager::post_body(&headers).is_some() {
-        let filename = filename.filter(|f| !f.trim().is_empty()).unwrap_or_else(|| "download.bin".into());
-        let category = m.category(&filename);
-        return Ok(ProbeInfo { dir: m.default_dir(&category), filename, size: None, resumable: false, category });
-    }
-    if crate::media::is_spotify(url.trim()) {
-        return Err(crate::media::SPOTIFY_MSG.into());
-    }
-    // A link on a debrid host: name and size come from the service.
-    let (service, token) = m.debrid();
-    if let Some(direct) = crate::debrid::resolve(m.client(), &service, &token, url.trim()).await.map_err(|e| format!("{e:#}"))? {
-        let category = m.category(&direct.filename);
-        return Ok(ProbeInfo { dir: m.default_dir(&category), filename: direct.filename, size: direct.size, resumable: true, category });
-    }
-    if crate::ftp::is_ftp(url.trim()) {
-        let u = url.trim().to_string();
-        let (filename, size) = tauri::async_runtime::spawn_blocking(move || crate::ftp::probe(&u)).await.map_err(|e| e.to_string())?.map_err(|e| format!("{e:#}"))?;
-        let category = m.category(&filename);
-        return Ok(ProbeInfo { dir: m.default_dir(&category), filename, size, resumable: true, category });
-    }
-    let remote = swiftdl_engine::probe(m.client(), url.trim(), &to_header_map(&headers)).await.map_err(|e| format!("{e:#}"))?;
-    let category = m.category(&remote.filename);
-    Ok(ProbeInfo {
-        dir: m.default_dir(&category),
-        filename: remote.filename,
-        size: remote.size,
-        resumable: remote.resumable,
-        category,
-    })
+    swiftdl_core::actions::probe_url(&m, url, headers, filename).await
+}
+
+#[tauri::command]
+pub fn duplicate_note(m: Mgr, url: String) -> Option<String> {
+    swiftdl_core::actions::duplicate_note(&m, &url)
 }
 
 #[tauri::command]
@@ -78,52 +45,6 @@ pub fn default_dir(m: Mgr, filename: String) -> PathBuf {
 pub fn add_download(m: Mgr, req: AddRequest) -> Result<u64, String> {
     check_add(&req)?;
     Ok(m.add(req))
-}
-
-/// What a download may come from: web links, and for torrents also magnet
-/// links and .torrent files on this computer.
-fn check_add(req: &AddRequest) -> Result<(), String> {
-    let url = req.url.trim();
-    let web = url.starts_with("http://") || url.starts_with("https://") || crate::ftp::is_ftp(url);
-    let torrent = req.torrent_files.is_some() && (url.starts_with("magnet:") || std::path::Path::new(url).is_file());
-    if !web && !torrent {
-        return Err("Only web, ftp and magnet links and .torrent files are supported".into());
-    }
-    if req.filename.trim().is_empty() {
-        return Err("File name is empty".into());
-    }
-    Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn req(url: &str, torrent: bool) -> AddRequest {
-        serde_json::from_value(serde_json::json!({
-            "url": url, "filename": "name", "dir": "C:/Downloads", "start": true,
-            "torrentFiles": if torrent { serde_json::json!([]) } else { serde_json::Value::Null },
-        }))
-        .unwrap()
-    }
-
-    #[test]
-    fn accepts_every_kind_of_source() {
-        assert!(check_add(&req("https://example.com/a.iso", false)).is_ok());
-        assert!(check_add(&req("magnet:?xt=urn:btih:dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c", true)).is_ok());
-        assert!(check_add(&req("https://example.com/a.torrent", true)).is_ok());
-        let file = std::env::temp_dir().join("swiftdl-test.torrent");
-        std::fs::write(&file, b"d4:infod4:name1:aee").unwrap();
-        assert!(check_add(&req(&file.to_string_lossy(), true)).is_ok(), "a .torrent file on disk");
-        let _ = std::fs::remove_file(file);
-    }
-
-    #[test]
-    fn refuses_other_sources() {
-        assert!(check_add(&req("magnet:?xt=urn:btih:abc", false)).is_err(), "magnet only as a torrent");
-        assert!(check_add(&req("file:///etc/passwd", false)).is_err());
-        assert!(check_add(&req("C:/not/there.torrent", true)).is_err());
-    }
 }
 
 #[tauri::command]
@@ -231,12 +152,12 @@ pub fn open_url(m: Mgr, url: String) -> Result<(), String> {
 
 #[tauri::command]
 pub fn extension_dir(m: Mgr) -> Option<PathBuf> {
-    crate::browser::bundled_extension_dir(m.app_handle())
+    crate::host::bundled_extension_dir(m.app_handle())
 }
 
 #[tauri::command]
 pub fn open_extension_folder(m: Mgr) -> Result<(), String> {
-    let dir = crate::browser::bundled_extension_dir(m.app_handle()).ok_or("extension folder not found")?;
+    let dir = crate::host::bundled_extension_dir(m.app_handle()).ok_or("extension folder not found")?;
     m.app_handle().opener().open_path(dir.to_string_lossy(), None::<&str>).map_err(|e| e.to_string())
 }
 
@@ -322,7 +243,7 @@ pub fn integration_status()-> crate::browser::IntegrationStatus {
 
 #[tauri::command]
 pub fn open_store(m: Mgr, browser: String) -> Result<(), String> {
-    crate::browser::open_store_in(m.app_handle(), &browser).map_err(|e| format!("{e:#}"))
+    crate::host::open_store_in(m.app_handle(), &browser).map_err(|e| format!("{e:#}"))
 }
 
 /// Opens the log file in the system's text viewer, for bug reports.
@@ -392,18 +313,7 @@ pub fn open_in_browser(app: tauri::AppHandle, url: String) -> Result<(), String>
 /// Site grabber: the links on one web page, for the user to pick from.
 #[tauri::command]
 pub async fn grab_page(m: Mgr<'_>, url: String) -> Result<Vec<crate::grabber::Found>, String> {
-    let page = url::Url::parse(url.trim()).map_err(|_| "That isn't a web link".to_string())?;
-    if !matches!(page.scheme(), "http" | "https") {
-        return Err("That isn't a web link".into());
-    }
-    let resp = m.client().get(page.as_str()).send().await.map_err(|e| e.to_string())?.error_for_status().map_err(|e| e.to_string())?;
-    let final_url = resp.url().clone();
-    // A page is text; a huge or binary answer is a file, not a page to read.
-    if resp.content_length().is_some_and(|n| n > 8_000_000) {
-        return Err("That's a large file, not a web page".into());
-    }
-    let html = resp.text().await.map_err(|e| e.to_string())?;
-    Ok(crate::grabber::find_links(&html, &final_url))
+    swiftdl_core::actions::grab_page(&m, url).await
 }
 
 /// Whether a link is a playlist page (YouTube's /playlist?list=...).
@@ -525,9 +435,9 @@ async fn install(m: &Mgr<'_>, tag: &str, include_dev: bool) -> anyhow::Result<()
         m.app_handle().opener().open_url(update.asset.unwrap_or(update.url), None::<&str>)?;
         return Ok(());
     }
-    let path = crate::updater::download(m.app_handle(), m.client(), &update).await?;
+    let path = crate::updater::download(m.client(), &update, |p| crate::host::update_progress(m.app_handle(), p)).await?;
     m.save();
-    crate::updater::emit_starting(m.app_handle(), update.size);
+    crate::host::update_progress(m.app_handle(), crate::updater::Progress::starting(update.size));
     if crate::browser::portable_dir().is_some() {
         let exe = crate::updater::update_portable(&path)?;
         // Let go of the single-instance lock, or the new copy just hands over

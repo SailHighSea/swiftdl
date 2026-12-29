@@ -6,6 +6,7 @@ import "./themes.css";
 import { invoke, listen, currentWindow, $ } from "./api";
 import type { Item, Settings, IntegrationStatus, BrowserStatus, Incoming, ProbeInfo, Header, Status, Commands, UpdateInfo, Updates, ToolUpdate, PhoneLink } from "./api";
 import { icon, CATS, catOf, catDir, parts, bytes, speed, dur, when, esc, host, segBar, defaultCategories, isAbsolute, isMissing, rowAction, typeGlyph, textBar, textSpark, termState } from "./util";
+import { warnDuplicate } from "./duplicate";
 import type { Category } from "./util";
 import { buildPickers, appearanceOf, renderAppearance, onAppearance } from "./appearance";
 import type { Appearance } from "./appearance";
@@ -902,6 +903,7 @@ function openComposer(incoming?: ComposerInput) {
   add.info = null;
   add.dir = state.settings?.downloadDir || "";
   $("add-url").value = incoming?.url || "";
+  warnDuplicate($("add-state"), "");
   $("add-file").hidden = true;
   renderChips();
   setState("idle");
@@ -942,6 +944,7 @@ function renderChips() {
 }
 async function probe() {
   const url = $("add-url").value.trim();
+  warnDuplicate($("add-state"), url);
   if (!/^(https?:\/\/|ftp:\/\/|magnet:\?)\S+/i.test(url)) { add.info = null; $("add-file").hidden = true; renderChips(); if (url) setState("error", "Paste a web link (http://, https:// or ftp://) or a magnet link"); else setState("idle"); return; }
   // A playlist page: choose which videos, and video or audio.
   if (await invoke("is_playlist_url", { url }).catch(() => false)) {

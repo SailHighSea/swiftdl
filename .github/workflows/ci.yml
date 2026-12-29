@@ -36,7 +36,6 @@ jobs:
   # The app has macOS-only code (opening magnet links and .torrent files);
   # make sure it compiles there too.
   macos:
-    if: false # skipped for now; delete this line to check macOS again
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4

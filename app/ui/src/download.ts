@@ -12,6 +12,7 @@ import "./dropdown.js";
 import { invoke, listen, currentWindow, LogicalSize, $ } from "./api";
 import type { Item, Incoming, Header, MediaInfo, TorrentInfo, AddRequest, ProbeInfo, Settings, Quality } from "./api";
 import { icon, CATS, catOf, catDir, bytes, speed, dur, when, esc, host, catInfo, segBar, textBar, trackParts, type PartSpeeds } from "./util";
+import { warnDuplicate } from "./duplicate";
 
 const win = currentWindow();
 
@@ -97,6 +98,7 @@ async function confirmView(token: number) {
       <button class="btn" id="c-cancel">Cancel</button>
       <button class="btn primary" id="c-start" disabled>Start download</button>
     </div>`;
+  warnDuplicate(view.querySelector(".d-foot"), inc.url);
   const setDir = (d: string) => { dir = d; $("c-dir").textContent = d; $("c-dir").title = d; };
   setDir(dir);
   $("c-start").focus();
@@ -256,6 +258,7 @@ async function mediaView(token: number, inc: Incoming, settings: Settings, heade
       <button class="btn" id="c-cancel">Cancel</button>
       <button class="btn primary" id="c-start" disabled>Start download</button>
     </div>`;
+  warnDuplicate(view.querySelector(".d-foot"), inc.url);
   const setDir = (d: string) => { dir = d; $("c-dir").textContent = d; $("c-dir").title = d; };
   setDir(dirFor("Video"));
   // Say what is actually happening, with the seconds so far: fetching the
@@ -521,6 +524,7 @@ async function torrentView(token: number, inc: Incoming, settings: Settings, hea
       <button class="btn" id="c-cancel">Cancel</button>
       <button class="btn primary" id="c-start" disabled>Start download</button>
     </div>`;
+  warnDuplicate(view.querySelector(".d-foot"), inc.url);
   const setDir = (d: string) => { dir = d; $("c-dir").textContent = d; $("c-dir").title = d; };
   setDir(dir);
   // The files as a folder tree: ticking a folder ticks everything in it.

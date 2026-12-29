@@ -34,7 +34,8 @@ app embeds, so run it once before `cargo build`.
 |---|---|
 | `crates/engine` | Download engine (no UI): probing, segmentation, resume, speed limit |
 | `crates/cli` | Command-line front end |
-| `app/src-tauri` | Desktop app backend: download manager, windows, tray, browser registration |
+| `crates/core` | Backend (no UI): download manager, settings, browser registration, updates |
+| `app/src-tauri` | Desktop app: windows, tray and commands; implements the core's `Host` |
 | `app/ui` | Interface: TypeScript and CSS in `src/`, built by Vite into `app/dist` |
 | `extension` | Chromium extension (Manifest V3) |
 | `tools` | Test server and native-messaging client |
@@ -75,4 +76,4 @@ browser (for extension issues) and, if possible, a link that reproduces it.
 
 ### Publishing the extension
 
-`extension/manifest.json` has a `key` that pins the extension ID to `knmfjbmojepkdiflnckpfjimfmjfcbgh`, which the app trusts (`app/src-tauri/src/browser.rs`) and offers to installed browsers. For the first Chrome Web Store upload, include the private key as `key.pem` in the zip so the store keeps that ID. The key isn't in the repository, so keep it safe.
+`extension/manifest.json` has a `key` that pins the extension ID to `knmfjbmojepkdiflnckpfjimfmjfcbgh`, which the app trusts (`crates/core/src/browser.rs`) and offers to installed browsers. For the first Chrome Web Store upload, include the private key as `key.pem` in the zip so the store keeps that ID. The key isn't in the repository, so keep it safe.

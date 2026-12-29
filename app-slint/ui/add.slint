@@ -1,0 +1,228 @@
+// New download, and lists of links: the current app's composer.
+import { Tk } from "theme.slint";
+import { Base, Label, Muted, Wrapped, Icon, DragArea, Btn, SqBtn, Field, Area, Check, Seg, Scroller } from "widgets.slint";
+import { CatIcon } from "download.slint";
+
+export struct Choice {
+    label: string,
+    detail: string,
+    checked: bool,
+}
+
+component Crumbs inherits Rectangle {
+    in property <string> current;
+    callback drag();
+    callback close();
+    height: 48px;
+    DragArea { drag => { root.drag(); } }
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 10px;
+        spacing: 8px;
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 0;
+            Rectangle {
+                height: 24px;
+                width: crumb.preferred-width + 14px;
+                border-width: 1px;
+                border-color: Tk.border2;
+                crumb := HorizontalLayout {
+                    x: 6px;
+                    width: self.preferred-width;
+                    spacing: 6px;
+                    VerticalLayout { alignment: center; Image { width: 14px; height: 14px; source: @image-url("../../app/ui/public/logo.svg"); } }
+                    Label { text: "SwiftDL"; font-size: 12px; font-weight: 600; color: Tk.text2; }
+                }
+            }
+        }
+        VerticalLayout { alignment: center; Icon { source: @image-url("icons/chevron.svg"); tint: Tk.faint; width: 12px; height: 12px; } }
+        Muted { text: root.current; horizontal-stretch: 1; }
+        VerticalLayout { alignment: center; SqBtn { name: "Close"; icon: @image-url("icons/x.svg"); clicked => { root.close(); } } }
+    }
+}
+
+component Chip inherits Rectangle {
+    in property <string> text;
+    in property <color> ink: Tk.text2;
+    height: 24px;
+    min-width: t.preferred-width + 18px;
+    horizontal-stretch: 0;
+    border-width: 1px;
+    border-color: Tk.border2;
+    t := Label { text: root.text; color: root.ink; font-size: 12px; font-weight: 600; horizontal-alignment: center; }
+}
+
+export component NewWindow inherits Base {
+    title: "New download";
+    preferred-width: 680px;
+    preferred-height: 364px;
+    min-width: 680px;
+    min-height: 364px;
+    no-frame: true;
+    background: Tk.panel;
+
+    in-out property <string> address;
+    in-out property <string> name;
+    in-out property <string> folder;
+    in property <string> folder-label;
+    in property <string> host;
+    in property <string> size-text;
+    in property <string> category;
+    in property <string> connections;
+    in property <string> info;
+    in property <string> problem;
+    in property <bool> busy;
+    in property <bool> ready;
+    // Set when the link is already in the list.
+    in property <string> duplicate;
+
+    callback drag();
+    callback check();
+    callback address-edited();
+    callback browse();
+    callback add(bool);
+    callback cancel();
+    callback paste();
+    callback find();
+
+    Rectangle { border-width: 1px; border-color: Tk.border2; }
+    VerticalLayout {
+        padding: 1px;
+        Crumbs { current: "New download"; drag => { root.drag(); } close => { root.cancel(); } }
+        VerticalLayout {
+            padding-left: 20px;
+            padding-right: 20px;
+            spacing: 12px;
+            Field {
+                bare: true;
+                size: 17px;
+                weight: 600;
+                height: 30px;
+                placeholder: "Paste a link…";
+                text <=> root.address;
+                edited => { root.address-edited(); }
+                accepted => { if root.ready { root.add(true); } else { root.check(); } }
+            }
+            if root.name != "" || root.ready: Rectangle {
+                height: 66px;
+                border-width: 1px;
+                border-color: Tk.border;
+                HorizontalLayout {
+                    padding: 12px;
+                    spacing: 12px;
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 38px;
+                            height: 38px;
+                            background: Tk.category(root.category).with-alpha(0.13);
+                            border-width: 1px;
+                            border-color: Tk.category(root.category).with-alpha(0.2);
+                            CatIcon { category: root.category; colorize: Tk.category(root.category); width: 19px; height: 19px; }
+                        }
+                    }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 2px;
+                        Field { bare: true; height: 22px; size: 14px; weight: 700; text <=> root.name; }
+                        HorizontalLayout { padding-left: 9px; Muted { text: root.host; } }
+                    }
+                }
+            }
+            if root.busy || root.info != "" || root.problem != "": Wrapped {
+                text: root.problem != "" ? root.problem : root.info;
+                color: root.problem != "" ? Tk.red : Tk.muted;
+            }
+            if root.duplicate != "": Wrapped { text: root.duplicate; color: Tk.amber; }
+            HorizontalLayout {
+                alignment: start;
+                spacing: 6px;
+                if root.size-text != "": Chip { text: "# " + root.size-text; }
+                if root.category != "": Chip { text: "■ " + root.category; }
+                if root.connections != "": Chip { text: root.connections; ink: Tk.green; }
+                if root.folder != "": Btn { height: 24px; kind: "ghost"; text: root.folder-label + " ▾"; clicked => { root.browse(); } }
+            }
+        }
+        Rectangle { vertical-stretch: 1; }
+        Rectangle { height: 1px; background: Tk.border; }
+        HorizontalLayout {
+            padding: 12px;
+            padding-left: 10px;
+            spacing: 8px;
+            Btn { kind: "ghost"; text: "Paste from clipboard"; has-icon: true; icon: @image-url("icons/clipboard.svg"); clicked => { root.paste(); } }
+            Btn { kind: "ghost"; text: "Find files on a page"; has-icon: true; icon: @image-url("icons/search.svg"); clicked => { root.find(); } }
+            Rectangle { horizontal-stretch: 1; }
+            Btn { text: "Download later"; enabled: root.ready; clicked => { root.add(false); } }
+            Btn { text: "Download"; kind: "primary"; enabled: root.ready; clicked => { root.add(true); } }
+        }
+    }
+}
+
+// Many downloads at once: the links on a page, pasted links, or a playlist.
+export component LinksWindow inherits Base {
+    title: "Add links";
+    preferred-width: 640px;
+    preferred-height: 540px;
+    min-width: 560px;
+    min-height: 440px;
+    no-frame: true;
+    background: Tk.panel;
+
+    in-out property <string> text;
+    in-out property <string> page;
+    in property <string> heading;
+    in property <string> problem;
+    in property <bool> busy;
+    in property <bool> playlist;
+    in property <[Choice]> found;
+    in-out property <int> mode;
+
+    callback drag();
+    callback add-text();
+    callback find();
+    callback toggle(int);
+    callback select-all(bool);
+    callback add-found();
+    callback cancel();
+
+    Rectangle { border-width: 1px; border-color: Tk.border2; }
+    VerticalLayout {
+        padding: 1px;
+        Crumbs { current: root.playlist ? "Playlist" : "Find files on a page"; drag => { root.drag(); } close => { root.cancel(); } }
+        VerticalLayout {
+            padding-left: 20px;
+            padding-right: 20px;
+            spacing: 10px;
+            vertical-stretch: 1;
+            if !root.playlist: Field { bare: true; size: 17px; weight: 600; height: 30px; placeholder: "Paste a page address…"; text <=> root.page; accepted => { root.find(); } }
+            if root.busy || root.heading != "" || root.problem != "": Wrapped {
+                text: root.problem != "" ? root.problem : root.busy ? "Looking…" : root.heading;
+                color: root.problem != "" ? Tk.red : Tk.muted;
+            }
+            if root.playlist: Seg { options: ["Video, up to 1080p", "Video, best available", "Audio only"]; current <=> root.mode; }
+            if !root.playlist && root.found.length == 0: Muted { text: "Or paste links, one per line. file[01-20].zip works too."; height: 20px; }
+            if !root.playlist && root.found.length == 0: Area { height: 250px; text <=> root.text; }
+            if root.found.length > 0: Scroller {
+                vertical-stretch: 1;
+                for item[i] in root.found: Check {
+                    text: item.label + (item.detail == "" ? "" : "  " + item.detail);
+                    checked: item.checked;
+                    toggled => { root.toggle(i); }
+                }
+            }
+        }
+        Rectangle { height: 1px; background: Tk.border; }
+        HorizontalLayout {
+            padding: 12px;
+            padding-left: 10px;
+            spacing: 8px;
+            if root.found.length > 0: Btn { kind: "ghost"; text: "Select all"; clicked => { root.select-all(true); } }
+            if root.found.length > 0: Btn { kind: "ghost"; text: "Select none"; clicked => { root.select-all(false); } }
+            Rectangle { horizontal-stretch: 1; }
+            if !root.playlist && root.found.length == 0: Btn { text: "Find files"; enabled: root.page != "" && !root.busy; clicked => { root.find(); } }
+            if !root.playlist && root.found.length == 0: Btn { text: "Download these links"; kind: "primary"; enabled: root.text != ""; clicked => { root.add-text(); } }
+            if root.found.length > 0: Btn { text: "Download"; kind: "primary"; clicked => { root.add-found(); } }
+        }
+    }
+}
