@@ -141,7 +141,7 @@ declare global { interface Window { __video?: unknown } }
 
   type Impl = { [K in keyof Commands]: (args: Commands[K][0]) => Commands[K][1] | Promise<Commands[K][1]> };
   const commands: Impl = {
-    get_state: () => ({ items: clone(), settings: { ...settings }, pending: [], version: "0.6.7 (preview)" }),
+    get_state: () => ({ items: clone(), settings: { ...settings }, pending: [], version: "0.6.8 (preview)" }),
     duplicate_note: ({ url }) => { const same = items.find((i) => i.url === url.trim()); return same ? `Already in your list: ${same.filename} (${same.status}).` : null; },
     probe_url: async ({ url }) => {
       if (!VIDEO) await new Promise((r) => setTimeout(r, 700));
@@ -270,7 +270,7 @@ declare global { interface Window { __video?: unknown } }
       await new Promise((r) => setTimeout(r, 500));
       if (location.search.includes("updateerr")) throw new Error("GitHub answered 403 Forbidden");
       if (!location.search.includes("update")) return null;
-      return { tag: includeDev ? "v0.6.8-dev1" : "v0.6.8", url: "https://github.com/SailHighSea/swiftdl/releases", prerelease: includeDev, asset: null, size: 31 * MB, canInstall: true };
+      return { tag: includeDev ? "v0.6.9-dev1" : "v0.6.9", url: "https://github.com/SailHighSea/swiftdl/releases", prerelease: includeDev, asset: null, size: 31 * MB, canInstall: true };
     },
     open_log_folder: () => {},
     app_info: () => ({ tag: "v0.3.1", repo: "SailHighSea/swiftdl", logFile: "C:\\Users\\you\\AppData\\Roaming\\com.swiftdl.app\\logs\\swiftdl.log" }),

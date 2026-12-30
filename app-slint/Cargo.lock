@@ -6512,7 +6512,7 @@ dependencies = [
 
 [[package]]
 name = "swiftdl-core"
-version = "0.6.7"
+version = "0.6.8"
 dependencies = [
  "aes",
  "anyhow",
@@ -6543,7 +6543,7 @@ dependencies = [
 
 [[package]]
 name = "swiftdl-engine"
-version = "0.6.7"
+version = "0.6.8"
 dependencies = [
  "anyhow",
  "futures-util",
@@ -6557,7 +6557,7 @@ dependencies = [
 
 [[package]]
 name = "swiftdl-slint"
-version = "0.6.7"
+version = "0.6.8"
 dependencies = [
  "anyhow",
  "chrono",

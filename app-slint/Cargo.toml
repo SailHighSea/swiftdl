@@ -2,7 +2,7 @@
 name = "swiftdl-slint"
 description = "SwiftDL download manager"
 # Kept equal to the workspace version in ../Cargo.toml (a test checks).
-version = "0.6.7"
+version = "0.6.8"
 edition = "2024"
 license = "MIT"
 publish = false
