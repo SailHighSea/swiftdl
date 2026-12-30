@@ -1,0 +1,98 @@
+// The command palette (Ctrl+K): find a download or run an action.
+import { Label, Muted, Icon, Field, Scroller, Shade, Dialog } from "widgets.slint";
+import { Tk } from "theme.slint";
+
+export struct PaletteLine {
+    // Set on a section heading, which can't be chosen.
+    section: string,
+    label: string,
+    hint: string,
+    id: string,
+    // Its place among the lines that can be chosen.
+    at: int,
+}
+
+export global Palette {
+    in-out property <bool> open;
+    in-out property <string> query;
+    in property <[PaletteLine]> lines;
+    in-out property <int> chosen;
+    in property <int> count;
+    callback typed();
+    callback run(string);
+    // Enter: whatever is chosen.
+    callback enter();
+}
+
+export component PaletteDialog inherits Shade {
+    TouchArea { clicked => { Palette.open = false; } }
+    Dialog {
+        y: 64px;
+        width: min(Tk.panelled ? 620px : 580px, parent.width - 48px);
+        height: min(430px, parent.height - 96px);
+        keys := FocusScope {
+            capture-key-pressed(e) => {
+                if e.text == Key.Escape { Palette.open = false; return accept; }
+                if e.text == Key.DownArrow { Palette.chosen = Math.mod(Palette.chosen + 1, max(1, Palette.count)); return accept; }
+                if e.text == Key.UpArrow { Palette.chosen = Math.mod(Palette.chosen + max(1, Palette.count) - 1, max(1, Palette.count)); return accept; }
+                if e.text == Key.Return { Palette.enter(); return accept; }
+                reject
+            }
+            VerticalLayout {
+                padding: 1px;
+                HorizontalLayout {
+                    padding: 10px;
+                    padding-left: Tk.panelled ? 16px : 10px;
+                    spacing: 8px;
+                    if Tk.panelled: VerticalLayout { alignment: center; Icon { source: @image-url("icons/search.svg"); tint: Tk.muted; width: 18px; height: 18px; } }
+                    search := Field {
+                        bare: true;
+                        size: 15px;
+                        height: 30px;
+                        placeholder: "Search downloads or type a command…";
+                        text <=> Palette.query;
+                        edited => { Palette.typed(); }
+                        init => { self.focus-it(); }
+                    }
+                    if Tk.panelled: Muted { text: "Esc"; vertical-alignment: center; }
+                }
+                Rectangle { height: 1px; background: Tk.border; }
+                Scroller {
+                    vertical-stretch: 1;
+                    pad: 6px;
+                    gap: 1px;
+                    for line in Palette.lines: Rectangle {
+                        height: line.section != "" ? 26px : Tk.panelled ? 38px : 32px;
+                        border-radius: Tk.radius;
+                        background: line.section != "" ? transparent : line.at == Palette.chosen ? Tk.active : t.has-hover ? Tk.hover : transparent;
+                        if line.section == "": Rectangle {
+                            accessible-role: button;
+                            accessible-label: line.label;
+                            accessible-action-default => { Palette.run(line.id); }
+                        }
+                        t := TouchArea { clicked => { if line.section == "" { Palette.run(line.id); } } }
+                        HorizontalLayout {
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            spacing: 10px;
+                            if line.section != "": Muted { text: line.section; font-weight: 600; }
+                            if line.section == "": Label { text: line.label; font-weight: 600; horizontal-stretch: 1; min-width: 0; }
+                            if line.section == "": Muted { text: line.hint; }
+                        }
+                    }
+                    if Palette.count == 0: Muted { text: "No results"; horizontal-alignment: center; height: 40px; }
+                }
+                if Tk.panelled: Rectangle { height: 1px; background: Tk.border; }
+                if Tk.panelled: HorizontalLayout {
+                    padding-left: 14px;
+                    height: 36px;
+                    spacing: 16px;
+                    alignment: start;
+                    Muted { text: "↑↓ navigate"; vertical-alignment: center; }
+                    Muted { text: "Enter select"; vertical-alignment: center; }
+                    Muted { text: "Esc close"; vertical-alignment: center; }
+                }
+            }
+        }
+    }
+}

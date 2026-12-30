@@ -20,7 +20,7 @@ declare global { interface Window { __video?: unknown } }
   let settings: Settings = {
     downloadDir: "C:\\Users\\you\\Downloads", connections: 8, maxConcurrent: 3, queues: {}, speedLimitKib: 0,
     sortIntoCategories: true, categories: defaultCategories(), askBeforeDownload: true, notifyOnComplete: true,
-    offerExtension: true, onboardingDismissed: false, welcomeDone: false, showProgressWindow: true, closeToTray: true, theme: "system", seedUntil: "stop", startWithSystem: false, torrentLinks: true, ignoredTypes: [], autoUpdateCheck: true, updateIntervalHours: 12, skippedUpdateVersion: "", listSortBy: "date", rowHeight: "normal", includeDevBuilds: false, debugLog: false, whenDone: "nothing", startAt: 0, dailyStart: "", dailyEnd: "", proxy: "", bindAddress: "", watchClipboard: false, extractArchives: false, debridProvider: "realdebrid", debridToken: "", uiScale: 100, videoDefault: "ask", videoSubtitles: "", videoSponsorblock: "off", videoEmbedInfo: true, apiEnabled: false, apiPort: 6800, apiSecret: "", apiLan: false,
+    offerExtension: true, onboardingDismissed: false, welcomeDone: false, showProgressWindow: true, closeToTray: true, look: localStorage.getItem("look") || "terminal", theme: "system", material: "acrylic", seedUntil: "stop", startWithSystem: false, torrentLinks: true, ignoredTypes: [], autoUpdateCheck: true, updateIntervalHours: 12, skippedUpdateVersion: "", listSortBy: "date", rowHeight: "normal", includeDevBuilds: false, debugLog: false, whenDone: "nothing", startAt: 0, dailyStart: "", dailyEnd: "", proxy: "", bindAddress: "", watchClipboard: false, extractArchives: false, debridProvider: "realdebrid", debridToken: "", uiScale: 100, videoDefault: "ask", videoSubtitles: "", videoSponsorblock: "off", videoEmbedInfo: true, apiEnabled: false, apiPort: 6800, apiSecret: "", apiLan: false,
   };
   if (VIDEO) Object.assign(settings, { downloadDir: "C:\\Users\\Harsh\\Downloads", onboardingDismissed: true });
   // A stand-in QR code: a grid with a few dark squares.
@@ -135,12 +135,14 @@ declare global { interface Window { __video?: unknown } }
       step,
       set(id: number, patch: Partial<Item>) { const it = items.find((i) => i.id === id); if (it) { Object.assign(it, patch); sims.delete(id); } emit("downloads", clone()); },
       last: () => items.at(-1),
+      emit,
     };
   } else setInterval(step, 500);
 
   type Impl = { [K in keyof Commands]: (args: Commands[K][0]) => Commands[K][1] | Promise<Commands[K][1]> };
   const commands: Impl = {
-    get_state: () => ({ items: clone(), settings: { ...settings }, pending: [], version: "0.6.7 (preview)" }),
+    get_state: () => ({ items: clone(), settings: { ...settings }, pending: [], version: "0.6.8 (preview)" }),
+    duplicate_note: ({ url }) => { const same = items.find((i) => i.url === url.trim()); return same ? `Already in your list: ${same.filename} (${same.status}).` : null; },
     probe_url: async ({ url }) => {
       if (!VIDEO) await new Promise((r) => setTimeout(r, 700));
       const name = decodeURIComponent(new URL(url).pathname.split("/").filter(Boolean).pop() || "download.bin");
@@ -158,6 +160,7 @@ declare global { interface Window { __video?: unknown } }
     restart: ({ ids }) => { items.filter((i) => ids.includes(i.id) && ["paused", "error"].includes(i.status) && !i.format && !i.torrentFiles).forEach((i) => { i.status = "queued"; i.error = null; i.downloaded = 0; i.remaining = []; i.segments = []; }); schedule(); },
     remove: ({ ids }) => { for (const id of ids) { const k = items.findIndex((i) => i.id === id); if (k >= 0) items.splice(k, 1); sims.delete(id); } },
     set_settings: ({ settings: s }) => { settings = s; schedule(); },
+    cancel_power: () => emit("power", null),
     set_zoom: ({ percent }) => { document.documentElement.style.zoom = String(percent / 100); },
     phone_link: () => (settings.apiEnabled && settings.apiLan ? phoneReady() : { state: "off", url: null, qr: null }),
     connect_phone: () => { Object.assign(settings, { apiEnabled: true, apiLan: true, apiSecret: settings.apiSecret || "0123456789abcdef0123456789abcdef" }); return phoneReady(); },
@@ -197,7 +200,7 @@ declare global { interface Window { __video?: unknown } }
     open_store: () => {}, open_extensions_page: () => {}, open_log: () => {},
     get_item: ({ id }) => JSON.parse(JSON.stringify(items.find((i) => i.id === id) || null)),
     confirm_info: () => (location.search.includes("torrent") ? { url: "magnet:?xt=urn:btih:dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c&dn=Blender+Open+Movies", filename: "" } : VIDEO && !location.search.includes("yt") ? { url: "https://releases.ubuntu.com/26.04.1/ubuntu-26.04.1-desktop-amd64.iso", filename: "", referrer: "https://ubuntu.com/download/desktop" } : location.search.includes("yt") ? { url: "https://www.youtube.com/watch?v=aqz-KE-bpKQ", filename: "" } : { url: "https://cdn.example.net/releases/Obsidian-2.4.1-setup.exe", filename: "", referrer: "https://obsidian.example.net/download" }),
-    forget_confirm: () => {}, probe_note: () => null, set_url: () => {}, download_next: () => true, set_queue: ({ id, queue }) => { const it = items.find((i) => i.id === id); if (it) it.queue = queue; schedule(); }, add_metalink: async () => ["ubuntu.iso", 3],
+    forget_confirm: () => {}, probe_note: () => null, set_url: () => {}, download_next: () => true, set_options: ({ id, limitKib, whenDone }) => { const it = items.find((i) => i.id === id); if (it) Object.assign(it, { limitKib, whenDone }); }, set_queue: ({ id, queue }) => { const it = items.find((i) => i.id === id); if (it) it.queue = queue; schedule(); }, add_metalink: async () => ["ubuntu.iso", 3],
     is_playlist_url: ({ url }: { url: string }) => /playlist\?list=/.test(url),
     probe_playlist: async () => ({ title: "Popular Music Videos", entries: [
       { url: "https://www.youtube.com/watch?v=a1", title: "BELLAKEO (Video Oficial) - Peso Pluma, Anitta", duration: 235 },
@@ -216,7 +219,7 @@ declare global { interface Window { __video?: unknown } }
       { url: "https://example.com/photo1.jpg", name: "photo1.jpg" }, { url: "https://example.com/photo2.jpg", name: "photo2.jpg" },
       { url: "https://example.com/talk.mp4", name: "talk.mp4" }, { url: "https://example.com/data.zip", name: "data.zip" },
       { url: "https://example.com/about", name: "about" },
-    ], open_in_browser: () => {}, add_links: ({ text }: { text: string }) => text.split(/\s+/).filter((t) => /^https?:/i.test(t)).length, show_main: () => {},
+    ], open_in_browser: () => {}, add_links: ({ text }: { text: string }) => text.split(/\s+/).filter((t) => /^https?:/i.test(t)).length, show_main: () => {}, show_item: () => {}, take_reveal: () => null, get_updates: () => ({ checked: false, app: null, includeDev: false, tools: [] }), fit_window: () => {}, minimize_to_tray: () => {},
     set_skipped_update_version: ({ version }: { version: string }) => { settings = { ...settings, skippedUpdateVersion: version }; },
     install_update: () => new Promise<void>((resolve) => {
       let percent = 8;
@@ -267,7 +270,7 @@ declare global { interface Window { __video?: unknown } }
       await new Promise((r) => setTimeout(r, 500));
       if (location.search.includes("updateerr")) throw new Error("GitHub answered 403 Forbidden");
       if (!location.search.includes("update")) return null;
-      return { tag: includeDev ? "v0.6.8-dev1" : "v0.6.8", url: "https://github.com/SailHighSea/swiftdl/releases", prerelease: includeDev, asset: null, size: 31 * MB, canInstall: true };
+      return { tag: includeDev ? "v0.6.9-dev1" : "v0.6.9", url: "https://github.com/SailHighSea/swiftdl/releases", prerelease: includeDev, asset: null, size: 31 * MB, canInstall: true };
     },
     open_log_folder: () => {},
     app_info: () => ({ tag: "v0.3.1", repo: "SailHighSea/swiftdl", logFile: "C:\\Users\\you\\AppData\\Roaming\\com.swiftdl.app\\logs\\swiftdl.log" }),

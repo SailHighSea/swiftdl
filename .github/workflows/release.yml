@@ -4,12 +4,15 @@
 # To rebuild an existing tag, run this workflow by hand and give the tag.
 # A stable release needs no merge: run this workflow by hand on dev with
 # "Stable" ticked, or merge to main. Either releases the version in
-# tauri.conf.json as a draft, tagged v<version> at that commit; if that version
+# app-slint/Cargo.toml as a draft, tagged v<version> at that commit; if that version
 # already has a release the run does nothing, so merges that don't bump the
 # version are harmless.
+# macOS is only built by a hand run with "Build macOS" ticked. With an existing
+# tag that already has a release, the files are added to that release.
 # Every push to dev builds portable copies and installers into a public pre-release named
 # like "SwiftDL v0.3.1-dev1" (the number counts up per version); tagged
-# releases are drafts to review.
+# releases are drafts to review. Once a version has a stable release, dev builds
+# are named for the next one.
 name: Release
 
 on:
@@ -25,6 +28,10 @@ on:
         description: Stable release of the app version, from the branch you run this on (no merge needed). A version that already has a release is left alone.
         type: boolean
         default: false
+      macos:
+        description: Build macOS too. Give an existing tag to add it to that release (the other platforms are rebuilt and replaced).
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -38,6 +45,9 @@ jobs:
       tag: ${{ steps.tag.outputs.tag }}
       dev: ${{ steps.tag.outputs.dev }}
       skip: ${{ steps.tag.outputs.skip }}
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    env:
+      MACOS: ${{ inputs.macos == true }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -49,7 +59,7 @@ jobs:
         run: |
           if [ "$GITHUB_REF_TYPE" = branch ] && [ -z "${{ inputs.tag }}" ] && { [ "$GITHUB_REF_NAME" = main ] || [ "${{ inputs.stable }}" = true ]; }; then
             # A merge to main, or a hand-run "Stable": the stable release of the app version.
-            tag="v$(jq -r .version app/src-tauri/tauri.conf.json)"
+            tag="v$(grep -m1 '^version' app-slint/Cargo.toml | cut -d'"' -f2)"
             echo "STABLE=1" >> "$GITHUB_ENV"
             if gh release view "$tag" >/dev/null 2>&1; then
               echo "::notice::$tag already has a release; nothing to do. Bump the version to release again."
@@ -58,15 +68,27 @@ jobs:
           elif [ "$GITHUB_REF_TYPE" = branch ] && [ -z "${{ inputs.tag }}" ]; then
             echo "dev=true" >> "$GITHUB_OUTPUT"
             echo "DEV=1" >> "$GITHUB_ENV"
-            # A dev build: v<app version>-dev<n>, n one past the last such tag.
-            ver=$(jq -r .version app/src-tauri/tauri.conf.json)
-            n=$(gh release list --limit 200 --json tagName --jq "[.[] | select(.tagName | startswith(\"v$ver-dev\"))] | length")
-            tag="v$ver-dev$((n + 1))"
+            # A dev build: v<version>-dev<n> (see tools/dev_tag.sh).
+            ver=$(grep -m1 '^version' app-slint/Cargo.toml | cut -d'"' -f2)
+            tags=$(gh release list --limit 200 --json tagName --jq '.[].tagName')
+            tag=$(bash tools/dev_tag.sh "$ver" <<<"$tags")
           else
             tag="${{ inputs.tag || github.ref_name }}"
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "TAG=$tag" >> "$GITHUB_ENV"
+      - name: Platforms to build
+        id: matrix
+        run: |
+          entry() { printf '{"platform":"%s","label":"%s","build":"%s","installer":"%s"}' "$@"; }
+          list="$(entry windows-latest windows-x64 --no-bundle ""),$(entry windows-11-arm windows-arm64 --no-bundle "")"
+          list="$list,$(entry ubuntu-22.04 linux-x64 --no-bundle "")"
+          if [ "$MACOS" = true ]; then
+            target="--target universal-apple-darwin"
+            list="$list,$(entry macos-latest macos-universal "--bundles app $target" "$target")"
+          fi
+          matrix="{\"include\":[$list]}"
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
       - name: Release notes from CHANGELOG.md
         if: steps.tag.outputs.skip != 'true'
         run: |
@@ -81,23 +103,30 @@ jobs:
           ### Install (portable)
           Unzip anywhere and run it. Settings, downloads and tools stay in the `data` folder beside it.
           - **Windows:** `SwiftDL_*_windows-x64-portable.zip`, run `SwiftDL.exe` (Windows on ARM: `SwiftDL_*_windows-arm64-portable.zip`)
-          - **macOS:** `SwiftDL_*_macos-universal-portable.zip`, open `SwiftDL.app` (right-click, Open the first time)
-          - **Linux:** `SwiftDL_*_linux-x64-portable.tar.gz`, run `./SwiftDL` (needs WebKitGTK 4.1)
+          - **Linux:** `SwiftDL_*_linux-x64-portable.tar.gz`, run `./SwiftDL`
           - **Browser extension:** open SwiftDL, then Settings, Browser. `swiftdl-extension.zip` (Chromium browsers) and `swiftdl-firefox.xpi` (Firefox) have the same files.
           EOF
           cat >> notes.md <<'EOF'
 
           ### Installers
           - **Windows:** `SwiftDL_*_x64-setup.exe` (no admin rights needed) or `.msi`; Windows on ARM: `SwiftDL_*_arm64-setup.exe`
-          - **macOS:** `SwiftDL_*_universal.dmg`
           - **Linux:** `.AppImage`, `.deb` or `.rpm`
           EOF
+          if [ "$MACOS" = true ]; then
+            sed -i -e '/run `SwiftDL.exe`/a - **macOS:** `SwiftDL_*_macos-universal-portable.zip`, open `SwiftDL.app` (right-click, Open the first time)' \
+              -e '/_x64-setup.exe/a - **macOS:** `SwiftDL_*_universal.dmg`' notes.md
+          fi
       - name: Create release
         id: release
         if: steps.tag.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          # A rebuild of a tag that has a release adds its files to that one.
+          if [ -n "${{ inputs.tag }}" ] && id=$(gh release view "$TAG" --json databaseId --jq .databaseId 2>/dev/null); then
+            echo "id=$id" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           # Take the id from the create response; listing releases right
           # after creating one can miss the new draft.
           # Tags are drafts to review; dev builds go out as pre-releases,
@@ -129,24 +158,7 @@ jobs:
     if: needs.create-release.outputs.skip != 'true'
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - platform: windows-latest
-            label: windows-x64
-            build: --no-bundle
-            installer: ""
-          - platform: windows-11-arm
-            label: windows-arm64
-            build: --no-bundle
-            installer: ""
-          - platform: macos-latest
-            label: macos-universal
-            build: --bundles app --target universal-apple-darwin
-            installer: --target universal-apple-darwin
-          - platform: ubuntu-22.04
-            label: linux-x64
-            build: --no-bundle
-            installer: ""
+      matrix: ${{ fromJSON(needs.create-release.outputs.matrix) }}
     runs-on: ${{ matrix.platform }}
     defaults:
       run:
@@ -155,6 +167,7 @@ jobs:
       TAG: ${{ needs.create-release.outputs.tag }}
       # Compiled in, so the app knows which dev build it is (see updater.rs).
       SWIFTDL_BUILD_TAG: ${{ needs.create-release.outputs.tag }}
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v4
@@ -165,27 +178,45 @@ jobs:
         if: matrix.platform == 'ubuntu-22.04'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+          sudo apt-get install -y libfontconfig1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
+            libx11-dev libxcb1-dev libgtk-3-dev librsvg2-dev patchelf
 
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
 
       - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app-slint -> ../target
 
+      # Only for the bundler that makes the installers.
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: app/package-lock.json
-
-      - name: Build the interface
-        working-directory: app
-        run: npm ci && npm run build
 
       - name: Build
-        working-directory: app/src-tauri
-        run: npx --yes @tauri-apps/cli@2 build ${{ matrix.build }}
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then
+            for t in aarch64-apple-darwin x86_64-apple-darwin; do
+              cargo build --release --manifest-path app-slint/Cargo.toml --target "$t"
+            done
+            mkdir -p target/universal-apple-darwin/release
+            lipo -create -output target/universal-apple-darwin/release/swiftdl-app \
+              target/aarch64-apple-darwin/release/swiftdl-app target/x86_64-apple-darwin/release/swiftdl-app
+          else
+            cargo build --release --manifest-path app-slint/Cargo.toml
+          fi
+
+      # Installers (.exe/.msi, .app and .dmg, .AppImage/.deb/.rpm) for every
+      # build, dev builds included.
+      - name: Bundle
+        working-directory: app-slint
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then
+            npx --yes @tauri-apps/cli@2 bundle --target universal-apple-darwin
+          else
+            npx --yes @tauri-apps/cli@2 bundle
+          fi
 
       # A portable copy is the program plus an empty "portable" file, which
       # makes it keep everything in a data folder beside it.
@@ -194,7 +225,7 @@ jobs:
           name="SwiftDL_${TAG}_${{ matrix.label }}-portable"
           mkdir -p stage/SwiftDL
           cp -r extension stage/SwiftDL/extension
-          cp -r app/src-tauri/gen/extension-firefox stage/SwiftDL/extension-firefox
+          cp -r app-slint/gen/extension-firefox stage/SwiftDL/extension-firefox
           touch stage/SwiftDL/portable
           case "$RUNNER_OS" in
             Windows)
@@ -213,17 +244,11 @@ jobs:
           esac
           gh release upload "$TAG" "$file" --clobber
 
-      # Installers (.exe/.msi, .dmg, .AppImage/.deb/.rpm) for every build,
-      # dev builds included, next to the portable copies above.
-      - name: Installers
-        uses: tauri-apps/tauri-action@v0
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          projectPath: app/src-tauri
-          tauriScript: npx --yes @tauri-apps/cli@2
-          releaseId: ${{ needs.create-release.outputs.id }}
-          args: ${{ matrix.installer }}
+          installers=()
+          while IFS= read -r f; do installers+=("$f"); done < <(find target -path '*release/bundle/*' -type f -name 'SwiftDL*' \
+            \( -name '*-setup.exe' -o -name '*.msi' -o -name '*.dmg' -o -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' \))
+          test "${#installers[@]}" -gt 0
+          gh release upload "$TAG" "${installers[@]}" --clobber
 
       # Apps already installed pick their Windows installer as the first file ending
       # in "-setup.exe", so the ARM64 one must not end that way: an x64 PC given it
@@ -256,7 +281,7 @@ jobs:
         run: |
           (cd extension && zip -r ../swiftdl-extension.zip .)
           # The Firefox add-on: the same files with Firefox's manifest
-          # (keep in step with app/src-tauri/build.rs).
+          # (keep in step with app-slint/build.rs).
           cp -r extension firefox
           jq 'del(.key) | .background = {scripts: ["background.js"]} | .permissions += ["webRequestBlocking"]
               | .browser_specific_settings = {gecko: {id: "swiftdl@sailhighsea", strict_min_version: "140.0",
@@ -264,9 +289,10 @@ jobs:
                 gecko_android: {strict_min_version: "142.0"}}' \
             extension/manifest.json > firefox/manifest.json
           # Mozilla signs each version once, so a dev build (v0.3.0-dev2)
-          # becomes version 0.3.0.2.
+          # becomes version 0.3.0.2. The version comes from the tag, which can be
+          # ahead of the manifest's once that version has a stable release.
           case "$TAG" in
-            *-dev*) jq --arg v "$(jq -r .version extension/manifest.json).${TAG##*-dev}" '.version = $v'                       firefox/manifest.json > firefox/m.json && mv firefox/m.json firefox/manifest.json ;;
+            *-dev*) base="${TAG#v}"; jq --arg v "${base%-dev*}.${TAG##*-dev}" '.version = $v'                       firefox/manifest.json > firefox/m.json && mv firefox/m.json firefox/manifest.json ;;
           esac
           (cd firefox && zip -r ../swiftdl-firefox.xpi .)
           # Sign it with Mozilla (unlisted channel) when AMO API keys are set,

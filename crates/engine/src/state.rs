@@ -14,6 +14,10 @@ pub struct SavedState {
     pub last_modified: Option<String>,
     /// Remaining `[pos, end)` ranges. Everything outside them is on disk.
     pub segments: Vec<(u64, u64)>,
+    /// The address was changed by hand or by a new click: the bytes on disk
+    /// are compared with what it serves before any of it is added to them.
+    #[serde(default)]
+    pub moved: bool,
 }
 
 impl SavedState {
@@ -41,6 +45,11 @@ impl SavedState {
             && self.valid_ranges()
     }
 
+    /// The saved ranges make sense for a file of this size.
+    pub fn fits(&self, size: u64) -> bool {
+        self.size == size && self.valid_ranges()
+    }
+
     fn valid_ranges(&self) -> bool {
         let mut ranges = self.segments.clone();
         ranges.sort_unstable();
@@ -54,7 +63,7 @@ mod tests {
     use super::*;
 
     fn saved() -> SavedState {
-        SavedState { url: "https://example.test/file".into(), size: 100, etag: Some("v1".into()), last_modified: None, segments: vec![(10, 40), (60, 100)] }
+        SavedState { url: "https://example.test/file".into(), size: 100, etag: Some("v1".into()), last_modified: None, segments: vec![(10, 40), (60, 100)], moved: false }
     }
 
     #[test]

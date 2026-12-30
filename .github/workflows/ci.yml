@@ -29,25 +29,26 @@ jobs:
       - name: Test browser handoff fallback
         run: node tools/test_extension.cjs
       - run: node tools/test_ui.cjs
+      - run: bash tools/test_dev_tag.sh
       - run: cargo test --workspace
       - run: cargo build -p swiftdl-app
 
-  # The app has macOS-only code (opening magnet links and .torrent files);
-  # make sure it compiles there too.
-  macos:
-    runs-on: macos-latest
+  # The released app (app-slint), on every system it ships for.
+  slint:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+      - name: Linux build dependencies
+        if: matrix.os == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libfontconfig1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-dev libxcb1-dev
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - uses: actions/setup-node@v4
         with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: app/package-lock.json
-      # The interface is TypeScript, built by Vite into app/dist, which the
-      # app embeds at compile time.
-      - name: Build the interface
-        working-directory: app
-        run: npm ci && npm run build
-      - run: cargo check -p swiftdl-app
+          workspaces: app-slint
+      - run: cargo test --manifest-path app-slint/Cargo.toml

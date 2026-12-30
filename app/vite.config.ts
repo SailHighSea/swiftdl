@@ -28,7 +28,7 @@ export default defineConfig({
     emptyOutDir: true,
     target: "es2022",
     rollupOptions: {
-      input: { main: resolve(__dirname, "ui/index.html"), download: resolve(__dirname, "ui/download.html") },
+      input: { main: resolve(__dirname, "ui/index.html"), download: resolve(__dirname, "ui/download.html"), panel: resolve(__dirname, "ui/panel.html"), panelDownload: resolve(__dirname, "ui/panel-download.html") },
     },
   },
 });

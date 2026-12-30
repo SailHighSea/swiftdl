@@ -1,0 +1,412 @@
+// The Panel theme's main window (app/ui/panel.html): tabs along the top and
+// the downloads in groups below.
+import { Tk } from "theme.slint";
+import { Label, Muted, Wrapped, Icon, DragArea, Btn, SqBtn, Field, Seg, Drop, Scroller, WinCtrls, KeyFocus } from "widgets.slint";
+import { CatIcon } from "download.slint";
+import { Row, Nav, Pics, Opened } from "rows.slint";
+
+component Tab inherits Rectangle {
+    in property <Nav> item;
+    in property <bool> on;
+    callback clicked();
+    height: 32px;
+    horizontal-stretch: 0;
+    min-width: face.preferred-width;
+    border-radius: 9px;
+    // The chosen tab's fill is the highlight that slides behind the tabs.
+    background: !root.on && t.has-hover ? Tk.hover : transparent;
+    accessible-role: button;
+    accessible-label: root.item.label;
+    accessible-action-default => { root.clicked(); }
+    face := HorizontalLayout {
+        padding-left: 11px;
+        padding-right: 11px;
+        spacing: 7px;
+        if root.item.category != "": VerticalLayout { alignment: center; CatIcon { width: 16px; height: 16px; category: root.item.category; colorize: Tk.category(root.item.category); } }
+        Label { text: root.item.label; color: root.on || t.has-hover ? Tk.text : Tk.muted; font-weight: 600; overflow: clip; }
+        if root.item.category == "" && root.item.count > 0: Label { text: root.item.count; color: Tk.muted; font-size: 12px; overflow: clip; }
+    }
+    t := TouchArea { clicked => { root.clicked(); } }
+    KeyFocus { round: root.border-radius; press => { root.clicked(); } }
+}
+
+component Option inherits HorizontalLayout {
+    in property <string> key;
+    min-height: 34px;
+    spacing: 12px;
+    Muted { width: 74px; text: root.key; font-size: 13px; }
+    @children
+}
+
+component Centred inherits VerticalLayout {
+    alignment: center;
+    @children
+}
+
+// What an opened row shows: speed, where it is, the facts and the buttons.
+component More inherits VerticalLayout {
+    in property <Opened> it;
+    in property <image> graph;
+    in property <[string]> queues;
+    callback act(string);
+    callback move-to-queue(string);
+    padding-left: 12px;
+    padding-right: 12px;
+    padding-bottom: 12px;
+    spacing: 6px;
+    if root.it.has-graph: Image { height: 40px; source: root.graph; colorize: Tk.accent; image-fit: fill; }
+    if root.it.problem != "": Option {
+        key: "Problem";
+        Wrapped { text: root.it.problem; color: Tk.red; font-size: 13px; horizontal-stretch: 1; vertical-alignment: center; wrap: char-wrap; }
+    }
+    Option {
+        key: "Saved to";
+        Label {
+            text: root.it.folder;
+            horizontal-stretch: 1;
+            min-width: 0;
+            color: link.has-hover ? Tk.accent : Tk.text;
+            link := TouchArea { mouse-cursor: pointer; clicked => { root.act("folder"); } }
+        }
+        Centred { SqBtn { name: "Copy path"; icon: @image-url("icons/clipboard.svg"); clicked => { root.act("copy-path"); } } }
+    }
+    Option {
+        key: "Address";
+        Label { text: root.it.url; horizontal-stretch: 1; min-width: 0; }
+        Centred { SqBtn { name: "Copy link"; icon: @image-url("icons/clipboard.svg"); clicked => { root.act("copy"); } } }
+    }
+    if root.queues.length > 1: Option {
+        key: "Queue";
+        Centred { Drop { name: "Download queue"; enabled: !root.it.queue-locked; options: root.queues; current: root.it.queue; picked(i) => { root.move-to-queue(root.queues[i]); } } }
+        Rectangle { horizontal-stretch: 1; }
+    }
+    facts := Rectangle {
+        height: Math.ceil(root.it.facts.length / 3) * 40px;
+        for fact[i] in root.it.facts: VerticalLayout {
+            x: Math.mod(i, 3) * facts.width / 3;
+            y: Math.floor(i / 3) * 40px;
+            width: facts.width / 3 - 12px;
+            height: 36px;
+            Muted { text: fact.key; }
+            Label { text: fact.value; }
+        }
+    }
+    HorizontalLayout {
+        spacing: 8px;
+        Btn { height: 34px; kind: "primary"; text: root.it.main-label; clicked => { root.act(root.it.main-action); } }
+        if root.it.failed: Btn { height: 34px; text: "Download in browser"; clicked => { root.act("browser"); } }
+        Btn { height: 34px; text: "Show in folder"; clicked => { root.act("folder"); } }
+        more := Btn {
+            height: 34px;
+            text: "More";
+            clicked => { menu.show({ x: 0px, y: 34px }); }
+            menu := ContextMenuArea {
+                width: 0;
+                height: 0;
+                Menu {
+                    MenuItem { title: "Progress window"; enabled: root.it.main-action != "open"; activated => { root.act("window"); } }
+                    MenuItem { title: "Download again"; activated => { root.act("restart"); } }
+                    MenuItem { title: "Download next"; enabled: root.it.main-action == "resume"; activated => { root.act("next"); } }
+                    MenuItem { title: "Change address…"; enabled: root.it.main-action == "resume"; activated => { root.act("address"); } }
+                }
+            }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        if root.it.main-action == "open": Btn { height: 34px; kind: "ghost"; text: "Delete file…"; clicked => { root.act("delete-files"); } }
+        Btn { height: 34px; kind: "ghost"; text: "Remove"; clicked => { root.act("remove"); } }
+    }
+}
+
+component Item inherits Rectangle {
+    in property <Row> entry;
+    in property <Opened> it;
+    in property <image> graph;
+    in property <[string]> queues;
+    // Plain click: open or close. With Ctrl or Shift, or on the tile: select.
+    callback toggle();
+    callback clicked(bool, bool);
+    callback menu(string);
+    callback act(string);
+    callback move-to-queue(string);
+    property <color> fill: entry.key == "paused" ? Tk.amber : entry.key == "error" ? Tk.red : Tk.accent;
+    property <color> tile: Tk.category(entry.category);
+    property <bool> bars: entry.key != "completed" && entry.key != "queued";
+    height: column.preferred-height;
+    animate height { duration: 180ms; easing: ease-out; }
+    clip: true;
+    border-radius: 12px;
+    border-width: entry.open ? 1px : 0px;
+    border-color: Tk.border;
+    background: entry.open ? Tk.elev : entry.selected ? Tk.active : area.has-hover ? Tk.hover : transparent;
+    column := VerticalLayout {
+        Rectangle {
+            height: !root.bars ? 56px : root.entry.open ? 90px : 76px;
+            accessible-role: button;
+            accessible-label: root.entry.name + ", " + root.entry.status;
+            accessible-expandable: true;
+            accessible-expanded: root.entry.open;
+            accessible-action-default => { root.toggle(); }
+            area := TouchArea {
+                pointer-event(e) => {
+                    if e.kind == PointerEventKind.down && e.button == PointerEventButton.left && (e.modifiers.control || e.modifiers.shift) { root.clicked(e.modifiers.control, e.modifiers.shift); }
+                    if e.kind == PointerEventKind.down && e.button == PointerEventButton.right && !root.entry.selected { root.clicked(false, false); }
+                    if e.kind == PointerEventKind.up && e.button == PointerEventButton.left && self.has-hover && !e.modifiers.control && !e.modifiers.shift { root.toggle(); }
+                }
+            }
+            ContextMenuArea {
+                x: 0;
+                width: parent.width - 46px;
+                Menu {
+                    MenuItem { title: "Open file"; enabled: root.entry.finished; activated => { root.menu("open"); } }
+                    MenuItem { title: "Show in folder"; activated => { root.menu("folder"); } }
+                    MenuItem { title: "Progress window"; enabled: !root.entry.finished; activated => { root.menu("window"); } }
+                    MenuSeparator {}
+                    MenuItem { title: "Resume"; enabled: !root.entry.finished && !root.entry.running; activated => { root.menu("resume"); } }
+                    MenuItem { title: "Pause"; enabled: root.entry.running; activated => { root.menu("pause"); } }
+                    MenuItem { title: "Download again"; activated => { root.menu("restart"); } }
+                    MenuItem { title: "Copy address"; activated => { root.menu("copy"); } }
+                    MenuSeparator {}
+                    MenuItem { title: "Remove"; activated => { root.menu("remove"); } }
+                    MenuItem { title: "Delete file…"; enabled: root.entry.finished; activated => { root.menu("delete-files"); } }
+                }
+            }
+            Rectangle {
+                x: 10px;
+                y: 10px;
+                width: 36px;
+                height: 36px;
+                border-radius: 10px;
+                background: root.entry.selected ? Tk.accent : root.tile.with-alpha(0.13);
+                accessible-role: checkbox;
+                accessible-label: "Select " + root.entry.name;
+                accessible-checkable: true;
+                accessible-checked: root.entry.selected;
+                accessible-action-default => { root.clicked(true, false); }
+                CatIcon { width: 18px; height: 18px; category: root.entry.category; colorize: root.entry.selected ? Tk.on-accent : root.tile; }
+                TouchArea { clicked => { root.clicked(true, false); } }
+            }
+            Label { x: 58px; y: 9px; height: 19px; width: parent.width - 58px - 190px; text: root.entry.name; font-size: 14px; font-weight: 600; }
+            Label { x: 58px; y: 29px; height: 17px; width: parent.width - 58px - 190px; text: root.entry.sub; font-size: 12px; color: root.entry.key == "error" ? Tk.red : root.entry.key == "paused" ? Tk.amber : Tk.muted; }
+            Label { x: parent.width - 190px; y: root.entry.bottom == "" ? 18px : 9px; height: 19px; width: 140px; text: root.entry.top; horizontal-alignment: right; font-weight: 600; }
+            Label { x: parent.width - 190px; y: 29px; height: 17px; width: 140px; text: root.entry.bottom; horizontal-alignment: right; font-size: 12px; color: Tk.muted; }
+            SqBtn { x: parent.width - 40px; y: 14px; name: root.entry.action; icon: Pics.action(root.entry.key); clicked => { root.menu("quick"); } }
+            if root.bars: HorizontalLayout {
+                x: root.entry.open ? 12px : 58px;
+                y: root.entry.open ? 60px : 56px;
+                width: parent.width - (root.entry.open ? 24px : 70px);
+                height: root.entry.open ? 22px : 8px;
+                spacing: 3px;
+                for got in root.entry.parts: Rectangle {
+                    horizontal-stretch: 1;
+                    preferred-width: 0;
+                    border-radius: 4px;
+                    clip: true;
+                    background: Tk.track;
+                    Rectangle { x: 0; width: parent.width * clamp(got, 0.0, 1.0); background: root.fill; }
+                }
+            }
+        }
+        if root.entry.open: More {
+            it: root.it;
+            graph: root.graph;
+            queues: root.queues;
+            act(a) => { root.act(a); }
+            move-to-queue(q) => { root.move-to-queue(q); }
+        }
+    }
+}
+
+export component PanelView inherits Rectangle {
+    in property <[Row]> rows;
+    in property <[Nav]> nav;
+    in property <string> filter;
+    in property <string> subtitle;
+    in-out property <int> sort-index;
+    in property <bool> has-active;
+    in property <bool> has-stopped;
+    in property <int> selected-count;
+    in property <string> banner;
+    in property <string> banner-about;
+    in property <string> banner-action;
+    in property <bool> banner-busy;
+    in property <string> notice;
+    in property <Opened> opened;
+    in property <image> opened-graph;
+    in property <[string]> queues;
+    // Where the chosen tab is.
+    property <length> glide-x;
+    property <length> glide-width;
+
+    callback drag();
+    callback toggle-row(int);
+    callback opened-action(int, string);
+    callback move-row(int, string);
+    callback minimize();
+    callback maximize();
+    callback close-window();
+    callback pick-filter(string);
+    callback search(string);
+    in-out property <string> search-text;
+    callback sort(int);
+    callback click-row(int, bool, bool);
+    callback row-menu(int, string);
+    callback action(string);
+
+    background: Tk.bg;
+    Rectangle {
+        x: 8px;
+        y: 8px;
+        width: parent.width - 16px;
+        height: parent.height - 16px;
+        background: Tk.panel;
+        border-radius: Tk.card;
+        border-width: 1px;
+        border-color: Tk.border;
+        VerticalLayout {
+            padding: 1px;
+            Rectangle {
+                height: 58px;
+                DragArea { drag => { root.drag(); } }
+                HorizontalLayout {
+                    x: 0;
+                    y: 0;
+                    padding-left: 20px;
+                    padding-right: 12px;
+                    spacing: 8px;
+                    VerticalLayout { alignment: center; Image { width: 34px; height: 34px; source: @image-url("../../app/ui/public/logo.svg"); } }
+                    VerticalLayout {
+                        alignment: center;
+                        horizontal-stretch: 1;
+                        padding-left: 4px;
+                        Label { text: "SwiftDL"; font-size: 16px; font-weight: 700; }
+                        Muted { text: root.subtitle; }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 200px;
+                            height: 34px;
+                            border-radius: Tk.radius;
+                            background: Tk.btn;
+                            Icon { x: 11px; y: 10px; width: 14px; height: 14px; source: @image-url("icons/search.svg"); }
+                            Field { x: 24px; y: 3px; width: parent.width - 28px; bare: true; placeholder: "Search"; text <=> root.search-text; edited => { root.search(self.text); } }
+                        }
+                    }
+                    if root.has-active || root.has-stopped: VerticalLayout {
+                        alignment: center;
+                        Btn {
+                            height: 34px;
+                            text: root.has-active ? "Pause all" : "Resume all";
+                            has-icon: true;
+                            icon: root.has-active ? @image-url("icons/pause.svg") : @image-url("icons/play.svg");
+                            clicked => { root.action(root.has-active ? "pause-all" : "resume-all"); }
+                        }
+                    }
+                    VerticalLayout { alignment: center; Btn { height: 34px; kind: "primary"; text: "New download"; has-icon: true; icon: @image-url("icons/plus.svg"); clicked => { root.action("new"); } } }
+                    VerticalLayout { alignment: center; SqBtn { width: 34px; height: 34px; name: "Settings"; icon: @image-url("icons/settings.svg"); clicked => { root.action("settings"); } } }
+                    VerticalLayout { alignment: center; padding-left: 4px; WinCtrls { minimize => { root.minimize(); } maximize => { root.maximize(); } close => { root.close-window(); } } }
+                }
+            }
+            HorizontalLayout {
+                height: 42px;
+                padding-left: 14px;
+                padding-right: 14px;
+                padding-bottom: 10px;
+                spacing: 12px;
+                Flickable {
+                    horizontal-stretch: 1;
+                    content-width: max(self.width, tabs.preferred-width);
+                    Rectangle {
+                        x: root.glide-x;
+                        y: 0;
+                        width: root.glide-width;
+                        height: 32px;
+                        border-radius: 9px;
+                        background: Tk.active;
+                        animate x, width { duration: 200ms; easing: ease-out; }
+                    }
+                    tabs := HorizontalLayout {
+                        x: 0;
+                        width: self.preferred-width;
+                        spacing: 2px;
+                        for item in root.nav: HorizontalLayout {
+                            property <bool> chosen: root.filter == item.key;
+                            property <length> at: self.x;
+                            property <length> wide: self.width;
+                            function report() {
+                                if self.chosen {
+                                    root.glide-x = self.x;
+                                    root.glide-width = self.width;
+                                }
+                            }
+                            init => { self.report(); }
+                            changed chosen => { self.report(); }
+                            changed at => { self.report(); }
+                            changed wide => { self.report(); }
+                            Tab { item: item; on: root.filter == item.key; clicked => { root.pick-filter(item.key); } }
+                        }
+                    }
+                }
+                Seg { width: 156px; fill: false; options: ["Name", "Date", "Size"]; current <=> root.sort-index; picked(i) => { root.sort(i); } }
+            }
+            if root.banner != "": HorizontalLayout {
+                padding-left: 24px;
+                padding-right: 14px;
+                spacing: 10px;
+                height: 40px;
+                Label { text: root.banner; font-weight: 700; }
+                Muted { text: root.banner-about; horizontal-stretch: 1; }
+                if !root.banner-busy: VerticalLayout { alignment: center; Btn { kind: "ghost"; text: root.banner-action; clicked => { root.action("install-update"); } } }
+                if !root.banner-busy: VerticalLayout { alignment: center; SqBtn { name: "Skip this version"; icon: @image-url("icons/x.svg"); clicked => { root.action("skip-update"); } } }
+            }
+            Rectangle {
+                vertical-stretch: 1;
+                if root.rows.length > 0: Scroller {
+                    x: 0;
+                    width: parent.width;
+                    height: parent.height;
+                    pad: 12px;
+                    for row in root.rows: VerticalLayout {
+                        if row.group != "": HorizontalLayout {
+                            height: 34px;
+                            padding-left: 10px;
+                            spacing: 7px;
+                            Label { text: row.group; color: Tk.muted; font-weight: 600; font-size: 12px; overflow: clip; }
+                            Label { text: row.group-about; color: Tk.muted; font-size: 12px; horizontal-stretch: 1; }
+                            if row.key == "completed": VerticalLayout { alignment: center; Btn { height: 26px; kind: "ghost"; text: "Clear"; clicked => { root.action("clear-done"); } } }
+                        }
+                        Item {
+                            entry: row;
+                            it: root.opened;
+                            graph: root.opened-graph;
+                            queues: root.queues;
+                            toggle => { root.toggle-row(row.id); }
+                            clicked(c, s) => { root.click-row(row.id, c, s); }
+                            // The row's own button and its opened view don't select it.
+                            menu(a) => { if a == "quick" { root.opened-action(row.id, a); } else { root.row-menu(row.id, a); } }
+                            act(a) => { root.opened-action(row.id, a); }
+                            move-to-queue(q) => { root.move-row(row.id, q); }
+                        }
+                    }
+                }
+                if root.rows.length == 0: VerticalLayout {
+                    alignment: center;
+                    spacing: 10px;
+                    Label { text: "No downloads yet"; font-size: 16px; font-weight: 700; horizontal-alignment: center; }
+                    Muted { text: "Paste a link, drop one onto this window, or start a download in your browser."; horizontal-alignment: center; }
+                }
+            }
+            if root.selected-count > 1: HorizontalLayout {
+                padding: 10px;
+                padding-left: 24px;
+                spacing: 6px;
+                Muted { text: root.selected-count + " selected"; horizontal-stretch: 1; }
+                Btn { text: "Resume"; clicked => { root.action("resume"); } }
+                Btn { text: "Pause"; clicked => { root.action("pause"); } }
+                Btn { text: "Remove"; clicked => { root.action("remove"); } }
+                Btn { text: "Delete files…"; clicked => { root.action("delete-files"); } }
+            }
+            if root.notice != "": HorizontalLayout { padding: 8px; padding-left: 24px; Muted { text: root.notice; } }
+        }
+    }
+}

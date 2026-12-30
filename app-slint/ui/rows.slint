@@ -1,0 +1,75 @@
+// What the list shows, for both layouts of the main window.
+
+import { Pair } from "pair.slint";
+
+// Panel: what the one opened row shows below itself.
+export struct Opened {
+    id: int,
+    problem: string,
+    folder: string,
+    url: string,
+    queue: int,
+    queue-locked: bool,
+    has-graph: bool,
+    failed: bool,
+    main-label: string,
+    main-action: string,
+    facts: [Pair],
+}
+
+export struct Row {
+    id: int,
+    name: string,
+    category: string,
+    glyph: string,
+    error: string,
+    size: string,
+    bar: string,
+    state: string,
+    status: string,
+    speed: string,
+    eta: string,
+    action: string,
+    selected: bool,
+    running: bool,
+    finished: bool,
+    // "downloading", "queued", "paused", "completed" or "error".
+    key: string,
+    progress: float,
+    // Panel: the heading above the first row of a group, the line under the
+    // name, the two lines at the right and how far each part has got.
+    group: string,
+    group-about: string,
+    sub: string,
+    top: string,
+    bottom: string,
+    parts: [float],
+    open: bool,
+}
+
+export struct Nav {
+    key: string,
+    label: string,
+    glyph: string,
+    count: int,
+    live: bool,
+    section: bool,
+    // Set for a file type, which has its own picture.
+    category: string,
+}
+
+// The picture on a row's own button, outside Terminal.
+export global Pics {
+    public pure function action(key: string) -> image {
+        return key == "completed" ? @image-url("icons/folder.svg") : key == "error" ? @image-url("icons/retry.svg")
+            : key == "paused" ? @image-url("icons/play.svg") : @image-url("icons/pause.svg");
+    }
+    public pure function state(key: string) -> image {
+        return key == "completed" ? @image-url("icons/done.svg") : key == "error" ? @image-url("icons/alert.svg")
+            : key == "paused" ? @image-url("icons/pause.svg") : key == "downloading" ? @image-url("icons/down.svg") : @image-url("icons/more.svg");
+    }
+    public pure function nav(key: string) -> image {
+        return key == "all" ? @image-url("icons/inbox.svg") : key == "active" ? @image-url("icons/down.svg")
+            : key == "done" ? @image-url("icons/done.svg") : key == "failed" ? @image-url("icons/alert.svg") : @image-url("icons/settings.svg");
+    }
+}

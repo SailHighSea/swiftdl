@@ -2,11 +2,15 @@
 /extension-key.pem
 node_modules/
 /app/src-tauri/gen/
+/app-slint/gen/
 /.claude/
 /test/
 
 # Notes for Claude, local only
 CLAUDE.md
+
+# Slint port plan, local only
+/docs/SLINT-PORT.md
 node_modules/
 dist/
 

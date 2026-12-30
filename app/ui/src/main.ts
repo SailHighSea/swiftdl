@@ -4,9 +4,12 @@
 import "./styles.css";
 import "./themes.css";
 import { invoke, listen, currentWindow, $ } from "./api";
-import type { Item, Settings, IntegrationStatus, BrowserStatus, Incoming, ProbeInfo, Header, Status, Commands, UpdateInfo, PhoneLink } from "./api";
+import type { Item, Settings, IntegrationStatus, BrowserStatus, Incoming, ProbeInfo, Header, Status, Commands, UpdateInfo, Updates, ToolUpdate, PhoneLink } from "./api";
 import { icon, CATS, catOf, catDir, parts, bytes, speed, dur, when, esc, host, segBar, defaultCategories, isAbsolute, isMissing, rowAction, typeGlyph, textBar, textSpark, termState } from "./util";
+import { warnDuplicate } from "./duplicate";
 import type { Category } from "./util";
+import { buildPickers, appearanceOf, renderAppearance, onAppearance } from "./appearance";
+import type { Appearance } from "./appearance";
 
 const appWindow = currentWindow();
 const target = (e: Event) => e.target as HTMLElement;
@@ -248,7 +251,7 @@ function updateRow(el: RowEl, it: Item) {
   el.classList.toggle("sel", state.sel.has(it.id));
   el.classList.toggle("multi", state.sel.size > 1 && state.sel.has(it.id));
   const running = it.status === "downloading";
-  set(el, 0, `<span class="r-type" data-glyph="${esc(typeGlyph(it.category))}" style="--c:${cat(it).color}" title="${esc(it.category)}">${icon(cat(it).icon)}</span><span class="r-name" title="${esc(it.filename)}">${esc(it.filename)}</span>${isMissing(it, missingIds) ? `<span class="r-missing">Missing file</span>` : ""}${it.status === "error" ? `<span class="r-err" title="${esc(it.error || "Failed")}">${esc(it.error || "Failed")}</span>` : ""}`);
+  set(el, 0, `<span class="r-type" data-glyph="${esc(typeGlyph(it.category))}" style="--c:${cat(it).color}" title="${esc(it.category)}">${icon(cat(it).icon)}</span><span class="r-name" title="${esc(it.filename)}">${esc(it.filename)}</span>${isMissing(it, missingIds) ? `<span class="r-missing">Missing file</span>` : ""}${it.status === "error" ? `<span class="r-err" title="${esc(it.error || "Failed")}">${esc(it.error || "Failed")}</span>` : it.status === "queued" && it.note ? `<span class="r-err" title="${esc(it.note)}">${esc(it.note)}</span>` : ""}`);
   set(el, 1, bytes(it.size));
   el._c[1].title = it.size && it.status !== "completed" ? `${bytes(it.downloaded)} of ${bytes(it.size)}` : "";
   set(el, 2, progress(it));
@@ -480,7 +483,30 @@ function render() {
   renderNav();
   renderHeader(list);
   renderInspector();
+  renderWhenDone();
 }
+
+// ---------- when all downloads finish ----------
+/** Says in the main window what was chosen in Settings, so it is never a surprise. */
+function renderWhenDone() {
+  const card = $("when-done"), choice = settings()?.whenDone;
+  const text = ({ close: "SwiftDL quits", sleep: "Your computer goes to sleep", shutdown: "Your computer shuts down" } as Record<string, string>)[choice];
+  card.hidden = !text;
+  if (card.dataset.v === choice) return;
+  card.dataset.v = choice;
+  if (text) card.innerHTML = `<span class="ob-icon">${icon("alert")}</span><span class="ob-text"><b>${text} when all downloads finish</b></span><span class="ob-actions"><button class="link-btn" data-off>Cancel</button></span>`;
+}
+$("when-done").addEventListener("click", (e) => {
+  if (target(e).closest("[data-off]")) void saveSettings({ ...settings(), whenDone: "nothing" });
+});
+function showPower(p: { action: "sleep" | "shutdown"; left: number } | null) {
+  const dlg = $("dlg-power");
+  if (!p) { if (dlg.open) dlg.close("over"); return; }
+  $("power-title").textContent = `${p.action === "sleep" ? "Going to sleep" : "Shutting down"} in ${p.left} second${p.left === 1 ? "" : "s"}`;
+  if (!dlg.open) { dlg.returnValue = ""; dlg.showModal(); }
+}
+// Closed by hand (the button, Enter or Escape), it means cancel.
+$("dlg-power").addEventListener("close", () => { if ($("dlg-power").returnValue !== "over") { void invoke("cancel_power"); toast("Cancelled. Your computer stays on.", "ok"); } });
 
 // ---------- toasts ----------
 type ToastKind = "info" | "ok" | "err" | "dl";
@@ -877,6 +903,7 @@ function openComposer(incoming?: ComposerInput) {
   add.info = null;
   add.dir = state.settings?.downloadDir || "";
   $("add-url").value = incoming?.url || "";
+  warnDuplicate($("add-state"), "");
   $("add-file").hidden = true;
   renderChips();
   setState("idle");
@@ -886,7 +913,7 @@ function openComposer(incoming?: ComposerInput) {
   else readClip().then((u) => { if (u && !$("add-url").value) { $("add-url").value = u; $("add-url").select(); probe(); } });
 }
 // Opt-in: switching back to SwiftDL after copying a download link offers to download it.
-let lastClip = "";
+let lastClip = localStorage.getItem("lastClip") || "";
 window.addEventListener("focus", async () => {
   if (!state.settings?.watchClipboard || $("dlg-add").open || $("dlg-settings").open) return;
   const u = await readClip();
@@ -894,6 +921,7 @@ window.addEventListener("focus", async () => {
   const file = /\.(zip|rar|7z|iso|exe|msi|dmg|pkg|deb|rpm|apk|mp4|mkv|mp3|flac|pdf|torrent)(\?|#|$)/i.test(u) || /^magnet:/i.test(u);
   if (!file && !(await invoke("is_media_url", { url: u }).catch(() => false))) return;
   lastClip = u;
+  localStorage.setItem("lastClip", u);
   openComposer();
 });
 const readClip = (): Promise<string | undefined> => (navigator.clipboard?.readText?.() || Promise.resolve("")).then(firstUrl).catch(() => undefined);
@@ -916,6 +944,7 @@ function renderChips() {
 }
 async function probe() {
   const url = $("add-url").value.trim();
+  warnDuplicate($("add-state"), url);
   if (!/^(https?:\/\/|ftp:\/\/|magnet:\?)\S+/i.test(url)) { add.info = null; $("add-file").hidden = true; renderChips(); if (url) setState("error", "Paste a web link (http://, https:// or ftp://) or a magnet link"); else setState("idle"); return; }
   // A playlist page: choose which videos, and video or audio.
   if (await invoke("is_playlist_url", { url }).catch(() => false)) {
@@ -1131,11 +1160,11 @@ function renderScale() { $("set-scale").querySelectorAll<HTMLElement>("[data-v]"
 $("set-scale").addEventListener("click", (e) => { const b = target(e).closest<HTMLElement>("[data-v]"); if (b) { setScale = Number(b.dataset.v); renderScale(); applyScale(setScale); } });
 function renderDebridProvider() { $("set-debrid-provider").querySelectorAll<HTMLElement>("[data-v]").forEach((b) => b.classList.toggle("on", b.dataset.v === setDebridProvider)); }
 $("set-debrid-provider").addEventListener("click", (e) => { const b = target(e).closest<HTMLElement>("[data-v]"); if (b) { setDebridProvider = b.dataset.v!; renderDebridProvider(); } });
-let setDir = "", setLimitKib = 0, setThemeChoice = "system", setSeed = "stop", setWhenDone = "nothing", setStartAt = 0;
-function renderWhenDone() {
+let setDir = "", setLimitKib = 0, setSeed = "stop", setWhenDone = "nothing", setStartAt = 0;
+function renderWhenDoneChoice() {
   $("set-whendone").querySelectorAll<HTMLElement>("[data-v]").forEach((b) => b.classList.toggle("on", b.dataset.v === setWhenDone));
 }
-$("set-whendone").addEventListener("click", (e) => { const b = target(e).closest<HTMLElement>("[data-v]"); if (b) { setWhenDone = b.dataset.v!; renderWhenDone(); } });
+$("set-whendone").addEventListener("click", (e) => { const b = target(e).closest<HTMLElement>("[data-v]"); if (b) { setWhenDone = b.dataset.v!; renderWhenDoneChoice(); } });
 // The update check interval, staged in the form until Save.
 let setUpdateInterval = 12;
 function renderUpdateInterval() {
@@ -1166,36 +1195,26 @@ function renderSeed() {
   $("set-seed").querySelectorAll<HTMLElement>("[data-v]").forEach((b) => b.classList.toggle("on", b.dataset.v === setSeed));
 }
 $("set-seed").addEventListener("click", (e) => { const b = target(e).closest<HTMLElement>("[data-v]"); if (b) { setSeed = b.dataset.v!; renderSeed(); } });
-function renderThemeChoice() {
-  $("set-theme").querySelectorAll<HTMLElement>("[data-v]").forEach((b) => b.classList.toggle("on", b.dataset.v === setThemeChoice));
-}
-// The same choices in Settings and in the welcome dialog.
-const THEMES: [string, string][] = [
-  ["system", "System"], ["light", "Light"], ["dark", "Dark"],
-  ["terminal-light", "Terminal Light"], ["terminal-dark", "Terminal Dark"],
-  ["flat98", "Flat 98"], ["win98", "Win98"], ["system7", "Mac System 7"], ["platinum", "Mac Platinum"],
-  ["cde", "Linux CDE"], ["gnome2", "Linux GNOME 2"],
-];
-for (const id of ["set-theme", "welcome-theme"]) $(id).innerHTML = THEMES.map(([v, label]) => `<button type="button" data-v="${v}">${label}</button>`).join("");
-// Picking a theme previews it at once; Cancel puts the saved one back.
-$("set-theme").addEventListener("click", (e) => {
-  const b = target(e).closest<HTMLElement>("[data-v]");
-  if (!b) return;
-  setThemeChoice = b.dataset.v!;
-  renderThemeChoice();
-  window.setTheme(setThemeChoice);
+buildPickers();
+const savedAppearance = (): Appearance => appearanceOf(settings());
+// Picking previews it at once; Cancel puts the saved one back.
+let setAppearance: Appearance = { look: "terminal", theme: "system", material: "acrylic" };
+onAppearance("set", (key, value) => {
+  setAppearance[key] = value;
+  renderAppearance("set", setAppearance);
+  window.setTheme(setAppearance);
 });
-const restoreTheme = () => { window.setTheme(settings().theme); applyScale(settings().uiScale); applyRows(settings().rowHeight); };
+const restoreTheme = () => { window.setTheme(savedAppearance()); applyScale(settings().uiScale); applyRows(settings().rowHeight); };
 $("dlg-settings").addEventListener("cancel", restoreTheme); // Escape
 $("dlg-settings").addEventListener("close", () => { restoreTheme(); applyScale(state.settings?.uiScale); });
 function openSettings(tab = "general") {
   const s = settings();
-  setThemeChoice = s.theme || "system";
-  renderThemeChoice();
+  setAppearance = savedAppearance();
+  renderAppearance("set", setAppearance);
   setSeed = s.seedUntil || "stop";
   renderSeed();
   setWhenDone = s.whenDone || "nothing";
-  renderWhenDone();
+  renderWhenDoneChoice();
   $("set-queues").value = Object.entries(s.queues || {}).map(([name, limit]) => `${name} = ${limit}`).join("\n");
   setStartAt = s.startAt || 0;
   $("set-daily-start").value = s.dailyStart || "";
@@ -1300,13 +1319,16 @@ $("set-tools-update").onclick = async () => {
   }
   loadTools();
 };
+function showToolUpdates(list: ToolUpdate[]) {
+  const isNew = list.some((u) => !state.toolUpdates.some((o) => o.name === u.name && o.latest === u.latest));
+  state.toolUpdates = list;
+  if (isNew) toast(`<span class="t-body"><b>Tool update available</b><small>${esc(list.map((u) => `${u.name} ${u.latest}`).join(", "))}. Click to update</small></span>`, "dl", { sticky: true, onClick: () => openSettings("general") });
+}
 // yt-dlp and deno are checked against their newest releases. `manual` also reports "up to date" and errors.
 async function checkToolsUpdate(manual = false) {
   try {
     const list = await invoke("check_tools_update");
-    const isNew = list.some((u) => !state.toolUpdates.some((o) => o.name === u.name && o.latest === u.latest));
-    state.toolUpdates = list;
-    if (isNew) toast(`<span class="t-body"><b>Tool update available</b><small>${esc(list.map((u) => `${u.name} ${u.latest}`).join(", "))}. Click to update</small></span>`, "dl", { sticky: true, onClick: () => openSettings("general") });
+    showToolUpdates(list);
     if (manual && !list.length) toast("Video tools are up to date", "ok");
   } catch (e) {
     if (manual) toast(esc(String(e)), "err");
@@ -1465,8 +1487,8 @@ async function saveSettings(s: Settings) {
   await call("set_settings", { settings: s });
   // The backend tidies some values (categories), so keep its copy.
   try { state.settings = (await invoke("get_state")).settings; } catch { state.settings = s; }
-  scheduleUpdateChecks();
   render();
+  window.showLayout(settings().look);
 }
 $("form-settings").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -1527,7 +1549,7 @@ $("form-settings").addEventListener("submit", async (e) => {
     debugLog: $("set-debuglog").checked,
     onboardingDismissed: settings().onboardingDismissed,
     welcomeDone: settings().welcomeDone,
-    theme: setThemeChoice,
+    ...setAppearance,
     seedUntil: setSeed,
     whenDone: setWhenDone,
     startAt: setStartAt,
@@ -1542,14 +1564,11 @@ $("form-settings").addEventListener("submit", async (e) => {
 });
 
 // ---------- welcome (first run) ----------
-function renderWelcomeTheme() {
-  $("welcome-theme").querySelectorAll<HTMLElement>("[data-v]").forEach((b) => b.classList.toggle("on", b.dataset.v === (settings().theme || "system")));
-}
-$("welcome-theme").addEventListener("click", async (e) => {
-  const b = target(e).closest<HTMLElement>("[data-v]");
-  if (!b) return;
-  window.setTheme(b.dataset.v!);
-  await saveSettings({ ...settings(), theme: b.dataset.v! });
+const renderWelcomeTheme = () => renderAppearance("welcome", savedAppearance());
+onAppearance("welcome", async (key, value) => {
+  const next = { ...savedAppearance(), [key]: value };
+  window.setTheme(next);
+  await saveSettings({ ...settings(), ...next });
   renderWelcomeTheme();
 });
 $("welcome-tools-go").onclick = async () => {
@@ -1606,10 +1625,6 @@ let update: UpdateInfo | null = null;
 // The channel it was found on; installing looks again on the same one.
 let updateDev = false;
 const UPDATE_INTERVALS = [1, 6, 12, 24];
-const updateIntervalHours = () => {
-  const h = settings().updateIntervalHours;
-  return UPDATE_INTERVALS.includes(h) ? h : 12;
-};
 // The install's phase lives here, not in renderUpdate's arguments, so a
 // periodic re-check or a re-render can never wipe an in-progress banner.
 type Phase =
@@ -1651,25 +1666,14 @@ async function migrateSkippedUpdate() {
     clearLegacySkipKey();
   } catch {}
 }
-let updateTimeout: ReturnType<typeof setTimeout> | null = null;
-let updateTimer: ReturnType<typeof setInterval> | null = null;
-let appliedCheck: { on: boolean; hours: number } | null = null;
-// Applies the saved automatic-check settings to the timers. Unchanged
-// settings leave the timers alone, so unrelated saves don't shift checks.
-function scheduleUpdateChecks() {
-  const on = settings().autoUpdateCheck !== false;
-  const hours = updateIntervalHours();
-  if (appliedCheck && appliedCheck.on === on && appliedCheck.hours === hours) return;
-  const wasOn = appliedCheck?.on ?? false;
-  if (updateTimeout) { clearTimeout(updateTimeout); updateTimeout = null; }
-  if (updateTimer) { clearInterval(updateTimer); updateTimer = null; }
-  appliedCheck = { on, hours };
-  if (!on) return;
-  // An interval-only change replaces the recurring timer without an extra
-  // check a few seconds later.
-  const auto = () => { void checkUpdate("auto"); checkToolsUpdate(false); };
-  if (!wasOn) updateTimeout = setTimeout(auto, 5000);
-  updateTimer = setInterval(auto, hours * 3_600_000);
+// The app runs the automatic checks, also while this window is closed.
+function applyUpdates(found: Updates) {
+  if (found.tools.length) showToolUpdates(found.tools);
+  if (!found.checked || checking || installBusy()) return;
+  if (phase.kind === "error" && found.app?.tag !== update?.tag) phase = { kind: "idle" };
+  update = found.app;
+  updateDev = found.includeDev;
+  renderUpdate();
 }
 function renderUpdate() {
   const card = $("update");
@@ -1829,7 +1833,8 @@ async function boot() {
   hydrate();
   const s = await invoke("get_state");
   state.settings = s.settings;
-  window.setTheme(s.settings.theme);
+  window.setTheme(s.settings);
+  window.showLayout(s.settings.look);
   applyScale(s.settings.uiScale);
   applyRows(s.settings.rowHeight);
   state.pending = s.pending;
@@ -1840,7 +1845,6 @@ async function boot() {
   if (info?.logFile) $("log-path").textContent = info.logFile;
   if (/Mac/i.test(navigator.userAgent)) for (const id of ["set-torrent-links", "welcome-torrent-links"]) $(id).closest<HTMLElement>(".set-row")!.hidden = true;
   $("set-start-title").textContent = /Windows/i.test(navigator.userAgent) ? "Start with Windows" : "Start when I sign in";
-  scheduleUpdateChecks();
   ingest(s.items);
   nextPending();
   maybeWelcome();
@@ -1852,10 +1856,12 @@ async function boot() {
   setInterval(() => { if (!state.integration?.lastSeen || ++tick % 8 === 0) loadIntegration(); }, 2000);
   window.addEventListener("focus", () => { loadIntegration(); scheduleRefreshMissing(); });
   await migrateSkippedUpdate();
-  scheduleUpdateChecks();
+  await listen("updates", (e) => { applyUpdates(e.payload); });
+  applyUpdates(await invoke("get_updates"));
   await listen("downloads", (e) => { ingest(e.payload); });
   // A one-time setting finished (when-done fired, or the queue's start time came).
-  await listen("settings", (e) => { state.settings = e.payload; scheduleUpdateChecks(); if ($("dlg-settings").open) openSettings(); });
+  await listen("power", (e) => showPower(e.payload));
+  await listen("settings", (e) => { window.showLayout(e.payload.look); state.settings = e.payload; renderWhenDone(); if ($("dlg-settings").open) openSettings(); });
   await listen("incoming", () => invoke("get_state").then((s) => { state.pending.push(...s.pending); nextPending(); }));
   setInterval(() => {
     if (!state.items.some((i) => i.status === "downloading")) {

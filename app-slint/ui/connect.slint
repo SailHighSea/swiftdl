@@ -1,0 +1,72 @@
+// "Connect your phone" and "Connect an AI assistant".
+import { Label, Muted, Wrapped, Btn, Scroller, Shade, Dialog } from "widgets.slint";
+import { Tk } from "theme.slint";
+
+export global Connect {
+    in-out property <bool> open;
+    in property <string> title;
+    in property <string> text;
+    in property <string> warning;
+    in property <image> code;
+    in property <bool> has-code;
+    in property <string> address;
+    in property <string> command;
+    in property <string> config;
+    // The one thing to do next, when there is one.
+    in property <string> button;
+    callback press();
+    callback copy(string);
+}
+
+component CodeBox inherits VerticalLayout {
+    in property <string> heading;
+    in property <string> code;
+    spacing: 6px;
+    HorizontalLayout {
+        Label { text: root.heading; font-weight: 700; horizontal-stretch: 1; vertical-alignment: center; }
+        Btn { text: "Copy"; height: 26px; clicked => { Connect.copy(root.code); } }
+    }
+    Rectangle {
+        background: Tk.group;
+        border-radius: Tk.radius;
+        height: body.preferred-height + 16px;
+        body := Wrapped { x: 8px; y: 8px; width: parent.width - 16px; text: root.code; color: Tk.text; font-size: 12px; }
+    }
+}
+
+export component ConnectDialog inherits Shade {
+    Dialog {
+        width: min(520px, parent.width - 48px);
+        height: min(520px, parent.height - 48px);
+        VerticalLayout {
+            padding: 1px;
+            Scroller {
+                vertical-stretch: 1;
+                pad: 20px;
+                gap: 10px;
+                Label { text: Connect.title; font-size: 15px; font-weight: 700; }
+                if Connect.has-code: HorizontalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 220px;
+                        height: 220px;
+                        Image { width: 100%; height: 100%; source: Connect.code; image-fit: contain; }
+                    }
+                }
+                if Connect.text != "": Wrapped { text: Connect.text; font-size: 13px; }
+                if Connect.address != "": Wrapped { text: Connect.address; font-size: 12px; }
+                if Connect.command != "": CodeBox { heading: "Claude Code"; code: Connect.command; }
+                if Connect.config != "": CodeBox { heading: "Claude Desktop and other apps"; code: Connect.config; }
+                if Connect.warning != "": Wrapped { text: Connect.warning; color: Tk.amber; font-size: 12px; }
+            }
+            Rectangle { height: 1px; background: Tk.border; }
+            HorizontalLayout {
+                padding: 12px;
+                spacing: 8px;
+                alignment: end;
+                Btn { text: "Done"; clicked => { Connect.open = false; } }
+                if Connect.button != "": Btn { text: Connect.button; kind: "primary"; clicked => { Connect.press(); } }
+            }
+        }
+    }
+}

@@ -10,7 +10,11 @@ import type { Category } from "./util";
 export type Status = "queued" | "downloading" | "paused" | "completed" | "error";
 export type Header = [string, string];
 
+/** A download window's "When done" tab. `unpack: null` follows Settings. */
+export interface WhenDone { quiet: boolean; openFile: boolean; openFolder: boolean; unpack: boolean | null; then: string }
 export interface Item {
+  limitKib?: number;
+  whenDone?: WhenDone;
   id: number;
   url: string;
   filename: string;
@@ -57,7 +61,10 @@ export interface Settings {
   welcomeDone: boolean;
   showProgressWindow: boolean;
   closeToTray: boolean;
+  /** "terminal", "default", "panel" or a classic theme's name. */
+  look: string;
   theme: "system" | "light" | "dark" | string;
+  material: "acrylic" | "mica" | "micaalt" | "solid" | string;
   seedUntil: "stop" | "1" | "2" | "forever" | string;
   startWithSystem: boolean;
   /** Open magnet links and .torrent files with SwiftDL. */
@@ -106,6 +113,7 @@ export interface Settings {
   updateIntervalHours: number;
   /** The release the user skipped; empty = none. */
   skippedUpdateVersion: string;
+  siteLimits?: Record<string, number>;
   /** How the list is ordered: "date", "name" or "size". */
   listSortBy: "date" | "name" | "size";
   /** "compact", "normal" or "comfortable". */
@@ -159,8 +167,12 @@ export interface AddRequest {
 
 type Ids = { ids: number[] };
 type Browser = { browser: string };
+/** What the automatic update checks found. */
+export interface Updates { checked: boolean; app: UpdateInfo | null; includeDev: boolean; tools: ToolUpdate[] }
+
 export interface Commands {
   get_state: [void, AppState];
+  duplicate_note: [{ url: string }, string | null];
   probe_url: [{ url: string; headers: Header[]; filename?: string | null }, ProbeInfo];
   probe_media: [{ url: string; headers: Header[] }, MediaInfo];
   probe_note: [void, string | null];
@@ -171,6 +183,7 @@ export interface Commands {
   set_url: [{ id: number; url: string }, void];
   download_next: [{ id: number }, boolean];
   set_queue: [{ id: number; queue: string }, void];
+  set_options: [{ id: number; limitKib: number; whenDone: WhenDone; remember: boolean }, void];
   add_metalink: [{ url: string }, [string, number]];
   grab_page: [{ url: string }, { url: string; name: string }[]];
   open_in_browser: [{ url: string }, void];
@@ -187,6 +200,8 @@ export interface Commands {
   open_file: [{ id: number }, void];
   open_folder: [{ id: number }, void];
   set_settings: [{ settings: Settings }, void];
+  /** Cancels the countdown to sleep or shutdown. */
+  cancel_power: [void, void];
   set_zoom: [{ percent: number }, void];
   phone_link: [void, PhoneLink];
   connect_phone: [void, PhoneLink];
@@ -204,6 +219,13 @@ export interface Commands {
   confirm_info: [{ token: number }, Incoming | null];
   forget_confirm: [{ token: number }, void];
   show_main: [void, void];
+  /** Opens the main window at one download. */
+  show_item: [{ id: number }, void];
+  take_reveal: [void, number | null];
+  get_updates: [void, Updates];
+  /** Makes a download's card window as tall as the card needs. */
+  fit_window: [{ height: number }, void];
+  minimize_to_tray: [void, void];
   check_update: [{ includeDev: boolean }, UpdateInfo | null];
   tools_status: [void, ToolsStatus];
   install_tools: [void, void];
@@ -220,6 +242,10 @@ export interface Events {
   downloads: Item[];
   settings: Settings;
   incoming: unknown;
+  reveal: number;
+  updates: Updates;
+  /** The countdown to sleep or shutdown, every second; null when it is over. */
+  power: { action: "sleep" | "shutdown"; left: number } | null;
   "update-progress": { phase: "downloading" | "verifying" | "starting"; downloaded: number; total: number | null };
 }
 
@@ -247,7 +273,9 @@ interface TauriGlobal {
 declare global {
   interface Window {
     __TAURI__: TauriGlobal;
-    setTheme(theme: string): void;
+    setTheme(next: { look: string; theme: string; material: string }): void;
+    /** Loads the main window's page for a saved theme, if it isn't showing it. */
+    showLayout(look: string): void;
   }
 }
 

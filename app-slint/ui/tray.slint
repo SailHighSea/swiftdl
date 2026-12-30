@@ -1,0 +1,34 @@
+export component Tray inherits SystemTrayIcon {
+    icon: @image-url("../../app/src-tauri/icons/32x32.png");
+    tooltip: "SwiftDL";
+    in property <bool> unlimited;
+    callback open();
+    callback action(string);
+    clicked => { root.open(); }
+
+    Menu {
+        MenuItem { title: "Open SwiftDL"; activated => { root.open(); } }
+        MenuItem { title: "New download"; activated => { root.action("new"); } }
+        MenuItem { title: "Show download windows"; activated => { root.action("windows"); } }
+        MenuItem { title: "Ignore speed limit"; checkable: true; checked: root.unlimited; activated => { root.action("nolimit"); } }
+        MenuSeparator {}
+        MenuItem { title: "Quit SwiftDL"; activated => { root.action("quit"); } }
+    }
+}
+
+// The icon of one download put away in the tray.
+export component MiniTray inherits SystemTrayIcon {
+    in property <image> picture;
+    in property <string> about;
+    in property <bool> paused;
+    icon: root.picture;
+    tooltip: root.about;
+    callback action(string);
+    clicked => { root.action("show"); }
+
+    Menu {
+        MenuItem { title: "Show"; activated => { root.action("show"); } }
+        MenuItem { title: root.paused ? "Resume" : "Pause"; activated => { root.action(root.paused ? "resume" : "pause"); } }
+        MenuItem { title: "Cancel…"; activated => { root.action("cancel"); } }
+    }
+}

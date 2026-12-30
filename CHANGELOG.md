@@ -6,17 +6,32 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-### Changed
-- The browser extension's video button and quality menu have a terminal look: a "$ download" prompt, square corners
-  and an orange outline.
-- The System theme is now the Terminal look, following your computer's light or dark setting, and is the default. The
-  separate "Terminal" choice is gone. Light, Dark and the other themes stay.
-- In the Terminal look, the download window's details are a live log: a bar, percentage and speed for each part, and
-  a map of where each part sits in the file.
+## [0.6.8] - 2026-12-30
 
 ### Added
+- A link that is already in your list now says so, with that download's name and state, before you add it
+  again (browser downloads and the New download window). You can still add it.
+- Official mirrors, found by themselves: a LibreOffice download link downloads from several of the project's mirrors
+  at once, and the file is checked against its SHA-256. The command line takes `--mirror`. From upstream SwiftDL.
+- A **Minimize to tray** button on the window of a running download puts it away in the tray, with a pixel icon of its own
+  showing the percentage. Click it to bring the window back; right-click to pause, resume or cancel. The window
+  also comes back when the download finishes or fails, or from **Show download windows** in the tray menu.
+- A paused or failed download can carry on from another server. After **Change address**, or a click on the same file
+  elsewhere, pieces of what is already saved are compared with the new address, and it continues only if they match.
+  Cookies and sign-in from the old site are not sent to the new one.
+- The download window has "Speed limit" and "When done" tabs for that one download: a limit (which can be remembered for
+  the site), and whether to show "Download complete", open the file or folder, unpack it, or then exit, sleep or shut down.
+  The Panel theme's card doesn't have them.
+- The Terminal look's part log shows each part's size, and "wait" for a part that hasn't started.
+- A failed download tries again by itself, up to five times, waiting longer each time (5 seconds to 2 minutes). Progress
+  starts the count over. A missing file (404) or a problem with the file or disk here is left for you.
+- A Panel theme: the window and corner download card of upstream SwiftDL 0.7.0 (tabs, progress in parts, details in the
+  row, bulk selection, Undo, search, link review), with this app's settings. The other themes are unchanged.
+- From upstream 0.6.8 and 0.7.0: pasted lists take FTP and magnet links, and progress windows no longer pop up for
+  every download of a batch or queue.
 - A Terminal theme with monospace type, square corners, block progress bars, text-character icons, an orange accent
-  and a link prompt under the list. Terminal Light and Terminal Dark hold it to one.
+  and a link prompt under the list.
+- On Windows, Settings has "Material": Acrylic (the default), Mica, Mica Alt or Solid behind the main window.
 - Settings has "Row height": Compact, Normal or Comfortable rows in the download list.
 - A new app icon: a white pixel arrow over an orange progress bar on a near-black square. The window, installer and
   browser extension use it too.
@@ -43,24 +58,6 @@ uses [Semantic Versioning](https://semver.org/).
   and a movable video button. Upstream's separate "Start with the computer" setting is still left out.
 - The in-page "Download video" button has a close (×) button that hides it until the
   page is reloaded.
-
-### Fixed
-- Terminal look: a download of unknown size shows how much has arrived, and a queued one shows its place in line.
-- Updating a portable copy no longer runs the setup program. On Windows it replaces the files in the portable folder
-  and restarts (`data` is left alone); on macOS and Linux it offers the portable download.
-- Extensionless direct media links (such as CDN video URLs with `Content-Type: video/mp4`) now infer their file extension and are sorted into the matching category folder instead of Other (#36).
-- Right-click → "Download with SwiftDL" on a magnet link (or an ftp:// link) now sends the link to SwiftDL instead of flashing an error (#33).
-- Firefox add-on: Android now requires Firefox 142 (where `data_collection_permissions` is supported); desktop stays at 140.
-- Firefox add-on: the file type taken from a server's `Content-Type` is stripped to letters and digits before it is shown, and
-  signing waits up to an hour for Mozilla's approval instead of 15 minutes.
-- The Cancel and Save buttons are shown on the About tab again, so the update
-  and debug-log switches there can be saved.
-- Pasting or typing a video-site link (YouTube etc.) in New download no longer
-  freezes the dialog; the quality window now opens.
-- The "Download video" button on a YouTube watch page always downloads that
-  page's video, not an "up next" video linked near the player.
-
-### Added
 - Merged upstream SwiftDL 0.4.3 and 0.5.0: Mirrors field in New download, the browser's own download box no longer
   shows beside SwiftDL's window, the extension can connect through a port, connection count fix, Linux
   window focus and save-folder fixes, and a macOS yt-dlp fix (see the entries below). Upstream's separate
@@ -88,7 +85,71 @@ uses [Semantic Versioning](https://semver.org/).
 - Six classic themes in Settings: Flat 98, Win98, Mac System 7, Mac Platinum, Linux CDE and Linux GNOME 2. Same layout, different look.
 - A stable version can be released without merging: run the Release workflow on `dev` with "Stable" ticked (merging to `main` also releases it).
 
+### Changed
+- **The app is rebuilt with a Slint interface and no longer uses a web view.** Your downloads, settings, browser
+  extension, magnet links and start-with-system setting carry over, and the update installs over the old copy.
+- The six classic themes are not drawn yet; they show as Terminal and your choice is kept.
+- A torrent's details panel has Files, Trackers and Peers tabs (files can be skipped or reordered while it
+  downloads) and can be dragged wider. A finished download's window shows its size, time and average speed.
+- Linux and macOS: the window has no see-through backdrop, and links can't be dragged onto it.
+- Faster downloads, from upstream SwiftDL: a connection that crawls next to the others is replaced, the last pieces
+  finish sooner, small files use fewer connections, videos and stream pieces download over more connections, and
+  torrents also use the web servers they list.
+- Sleep and Shut down after all downloads finish now count down 60 seconds in the main window, with **Cancel**.
+  The window says when an action is set, and restarting SwiftDL forgets sleep and shut down.
+- SwiftDL uses much less memory in the tray: closing the main window now frees it, and opening SwiftDL builds it again
+  where it was. The current view, search and speed graph start afresh, and an unsaved dialog is discarded. Automatic
+  update checks carry on while the window is closed.
+- The browser extension's video button and quality menu have a terminal look: a "$ download" prompt, square corners
+  and an orange outline.
+- Theme and mode are chosen apart: Theme (Terminal, the default; Default; or Panel), picked
+  from a picture of each, and Mode (Auto, Light or Dark). Saved choices carry over.
+- In the Terminal look, the download window's details are a live log: a bar, percentage and speed for each part, and
+  a map of where each part sits in the file.
+
 ### Fixed
+- The local API and phone page now start after an update, even while the copy being replaced still holds the port.
+- A torrent with several files now saves into a folder named after it, instead of leaving the files loose in the
+  download folder, so Open and Show in folder work. A torrent that was partly downloaded loose carries on where it is.
+- A torrent with a single file no longer writes over a file that already has its name. It takes the next free name,
+  such as "name (1).iso", and Open and Show in folder point at it.
+- Two torrents with several files and the same name, queued together, now get a folder each instead of sharing one.
+- Adding a torrent that is already downloading or being shared now fails with a message saying so, instead of showing as
+  finished with an empty folder. Removing a finished torrent from the list also stops sharing it.
+- "Delete from disk" now deletes a torrent's files. Only the files the torrent wrote go, and a folder is removed only
+  when nothing else is left in it. Torrents finished before this change keep their files.
+- The speed limit now covers videos, streams and torrents. A download's own limit does not apply to torrents.
+- Mirrors on other sites no longer get the original site's cookies and login.
+- Large new downloads on Windows start right away instead of sitting at about 0 B/s, and a failed or paused one
+  shows its real error when the progress file can't be saved. From upstream SwiftDL, with thanks to @bimoalfarrabi.
+- A settings or downloads file that can't be read is no longer overwritten with an empty one: it is kept as
+  `*.damaged-*` in the data folder. Both files are also copied to `backup` there when another version of SwiftDL
+  first runs (the last three copies are kept).
+- A download from a server that doesn't allow splitting now says so while it runs, instead of showing
+  "Resume: Supported" and waiting for parts that never appear.
+- A download no longer fails when the server allows fewer connections than SwiftDL opens; it carries on with the ones
+  the server accepts.
+- Extension downloads no longer fail on Linux when a site's cookies are large.
+- Videos with very long titles keep their file extension, so they can be joined.
+- The New download window keeps "Embed in video" on one line, and drops "Reading the page" once the video's details
+  are in.
+- Firefox installs an add-on (.xpi) from a link again; the extension no longer catches it as a download. When SwiftDL
+  can't be reached, a file left to Firefox keeps its name.
+- Dev builds made after a stable release are numbered for the next version, so the updater offers them.
+- Terminal look: a download of unknown size shows how much has arrived, and a queued one shows its place in line.
+- Updating a portable copy no longer runs the setup program. On Windows it replaces the files in the portable folder
+  and restarts (`data` is left alone); on macOS and Linux it offers the portable download.
+- Extensionless direct media links (such as CDN video URLs with `Content-Type: video/mp4`) now infer their file extension and are sorted into the matching category folder instead of Other (#36).
+- Right-click → "Download with SwiftDL" on a magnet link (or an ftp:// link) now sends the link to SwiftDL instead of flashing an error (#33).
+- Firefox add-on: Android now requires Firefox 142 (where `data_collection_permissions` is supported); desktop stays at 140.
+- Firefox add-on: the file type taken from a server's `Content-Type` is stripped to letters and digits before it is shown, and
+  signing waits up to an hour for Mozilla's approval instead of 15 minutes.
+- The Cancel and Save buttons are shown on the About tab again, so the update
+  and debug-log switches there can be saved.
+- Pasting or typing a video-site link (YouTube etc.) in New download no longer
+  freezes the dialog; the quality window now opens.
+- The "Download video" button on a YouTube watch page always downloads that
+  page's video, not an "up next" video linked near the player.
 - The video button now finds videos inside shadow DOM, so it appears on more
   sites, and on feeds it sends the video's own link instead of the site's
   front page.
@@ -99,6 +160,10 @@ uses [Semantic Versioning](https://semver.org/).
   "Form (POST) downloads" switch in the extension popup turns this off so the
   browser handles them; the per-site switch already skips a whole site.
 - Show in folder on the download-complete window now closes the window.
+
+### Internal
+- The backend moved from the desktop app into its own crate, `crates/core`, which has no interface code; the app
+  behaves as before.
 
 ## [0.6.7] - 2026-12-19
 

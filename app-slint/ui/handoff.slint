@@ -1,0 +1,332 @@
+// The window for a download caught from the browser, and for video and torrent
+// links: the current app's "New download" card (app/ui/src/download.ts).
+import { Tk } from "theme.slint";
+import { Base, Label, Muted, Wrapped, Icon, DragArea, Btn, SqBtn, Field, Check, Drop, Scroller, WinCtrls } from "widgets.slint";
+import { CatIcon } from "download.slint";
+
+export struct TreeRow {
+    key: int,
+    depth: int,
+    folder: bool,
+    open: bool,
+    check: int,
+    name: string,
+    size: string,
+    priority: string,
+    level: int,
+}
+
+component Line inherits HorizontalLayout {
+    in property <string> key;
+    min-height: 26px;
+    spacing: 8px;
+    Muted { width: 84px; text: root.key; }
+    @children
+}
+
+export component HandoffWindow inherits Base {
+    title: "New download";
+    no-frame: true;
+    background: Tk.panel;
+    // As tall as what it shows: asked for again whenever that changes.
+    out property <length> want-height: column.preferred-height + 2px;
+    changed want-height => { root.fit(); }
+
+    in property <string> kind: "file";
+    in-out property <string> name;
+    in property <string> sub;
+    in property <string> category;
+    in property <string> address;
+    in property <string> size-text: "Checking…";
+    in property <string> size-note;
+    in property <string> size-error;
+    in property <[string]> categories;
+    in-out property <int> category-index;
+    in-out property <string> folder;
+    in-out property <string> mirrors;
+    in-out property <string> checksum;
+    in property <bool> mirrors-bad;
+    in property <bool> sum-bad;
+    in property <bool> ready;
+    in property <string> problem;
+    // Set when the link is already in the list.
+    in property <string> duplicate;
+
+    // Video
+    in property <string> status;
+    in property <bool> found;
+    in property <bool> legacy;
+    in property <[string]> types;
+    in-out property <int> type-index;
+    in property <[string]> formats;
+    in-out property <int> format-index;
+    in property <[string]> codecs;
+    in-out property <int> codec-index;
+    in property <[string]> qualities;
+    in-out property <int> quality-index;
+    in property <string> about;
+    in property <bool> about-bad;
+    in-out property <bool> all-formats;
+    in property <[string]> video-streams;
+    in-out property <int> video-index;
+    in property <[string]> audio-streams;
+    in-out property <int> audio-index;
+    in property <bool> audio-enabled: true;
+    in-out property <int> container-index;
+    in property <[string]> subtitles;
+    in-out property <int> subtitle-index;
+    in-out property <bool> embed;
+    in property <bool> embed-enabled: true;
+
+    // Video tools not downloaded yet
+    in property <bool> tools-needed;
+    in property <string> tools-title;
+    in property <string> tools-text;
+    in property <string> tools-dir;
+    in property <string> tools-note;
+    in property <bool> tools-busy;
+
+    // Torrent
+    in property <[TreeRow]> rows;
+    in property <int> all-check;
+    in property <string> selected;
+    in property <[string]> levels;
+
+    callback fit();
+    callback drag();
+    callback minimize();
+    callback dismiss();
+    callback browse();
+    callback category-picked();
+    callback add(bool);
+    // "type", "format", "codec", "quality", "video", "audio", "container",
+    // "subtitle", "more": the video pickers have changed.
+    callback changed-choice(string);
+    callback install-tools();
+    callback tree(string, int, int);
+
+    keys := FocusScope {
+        key-pressed(e) => {
+            if e.text == Key.Escape { root.dismiss(); return accept; }
+            if e.text == Key.Return && root.ready { root.add(true); return accept; }
+            reject
+        }
+    }
+    forward-focus: keys;
+
+    Rectangle { border-width: 1px; border-color: Tk.border; }
+    column := VerticalLayout {
+        x: 1px;
+        y: 1px;
+        width: parent.width - 2px;
+        alignment: start;
+        Rectangle {
+            height: 34px;
+            DragArea { drag => { root.drag(); } }
+            HorizontalLayout {
+                padding-left: 14px;
+                padding-right: 6px;
+                spacing: 8px;
+                VerticalLayout { alignment: center; Image { width: 14px; height: 14px; source: @image-url("../../app/ui/public/logo.svg"); } }
+                Muted { text: "New download"; horizontal-stretch: 1; }
+                VerticalLayout { alignment: center; WinCtrls { can-maximize: false; minimize => { root.minimize(); } close => { root.dismiss(); } } }
+            }
+        }
+        VerticalLayout {
+            padding-left: 22px;
+            padding-right: 22px;
+            padding-top: 4px;
+            padding-bottom: 20px;
+            spacing: 6px;
+            HorizontalLayout {
+                spacing: 16px;
+                padding-bottom: 10px;
+                VerticalLayout { alignment: center; CatIcon { category: root.category; } }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    Field {
+                        bare: true;
+                        read-only: root.kind == "torrent";
+                        height: 24px;
+                        size: 15px;
+                        weight: 700;
+                        text <=> root.name;
+                        placeholder: root.kind == "video" ? "Getting video details…" : root.kind == "torrent" ? "Reading the torrent…" : "Getting file details…";
+                    }
+                    HorizontalLayout { padding-left: 9px; Muted { text: root.sub; } }
+                }
+            }
+
+            if root.kind != "torrent": Line {
+                key: "Address";
+                Label { text: root.address; font-weight: 600; font-size: 12px; horizontal-stretch: 1; min-width: 0; }
+            }
+            if root.kind == "file": Line {
+                key: "Size";
+                Label { text: root.size-text; font-weight: 700; font-size: 12px; }
+                Muted { text: root.size-note; }
+                Label { text: root.size-error; color: Tk.red; font-size: 12px; horizontal-stretch: 1; min-width: 0; }
+                Rectangle { horizontal-stretch: 1; }
+            }
+            if root.kind == "file": Line {
+                key: "Category";
+                Drop { name: "Category"; options: root.categories; current <=> root.category-index; picked => { root.category-picked(); } }
+                Rectangle { horizontal-stretch: 1; }
+            }
+
+            if root.kind == "video" && !root.found && !root.tools-needed: Line {
+                key: "Quality";
+                Label { text: root.status; color: root.problem != "" ? Tk.red : Tk.muted; font-size: 12px; horizontal-stretch: 1; min-width: 0; }
+            }
+            if root.kind == "video" && root.found && !root.legacy && !root.all-formats: VerticalLayout {
+                spacing: 6px;
+                Line { key: "Type"; Drop { name: "Type"; options: root.types; current <=> root.type-index; picked => { root.changed-choice("type"); } } Rectangle { horizontal-stretch: 1; } }
+                Line { key: "Format"; Drop { name: "Format"; options: root.formats; current <=> root.format-index; picked => { root.changed-choice("format"); } } Rectangle { horizontal-stretch: 1; } }
+                Line { key: "Codec"; Drop { name: "Codec"; enabled: root.codecs.length > 1; options: root.codecs; current <=> root.codec-index; picked => { root.changed-choice("codec"); } } Rectangle { horizontal-stretch: 1; } }
+            }
+            if root.kind == "video" && root.found && !root.all-formats: Line {
+                key: "Quality";
+                Drop { name: "Quality"; options: root.qualities; current <=> root.quality-index; picked => { root.changed-choice("quality"); } }
+                Rectangle { horizontal-stretch: 1; }
+            }
+            if root.kind == "video" && root.found && root.all-formats: VerticalLayout {
+                spacing: 6px;
+                Line { key: "Video"; Drop { name: "Video"; horizontal-stretch: 1; options: root.video-streams; current <=> root.video-index; picked => { root.changed-choice("video"); } } }
+                Line { key: "Audio"; Drop { name: "Audio"; horizontal-stretch: 1; enabled: root.audio-enabled; options: root.audio-streams; current <=> root.audio-index; picked => { root.changed-choice("audio"); } } }
+                Line { key: "Container"; Drop { name: "Container"; options: ["MP4", "MKV", "WebM"]; current <=> root.container-index; picked => { root.changed-choice("container"); } } Rectangle { horizontal-stretch: 1; } }
+            }
+            if root.kind == "video" && root.found && root.about != "": Line {
+                key: "";
+                Wrapped { text: root.about; color: root.about-bad ? Tk.red : Tk.muted; horizontal-stretch: 1; }
+            }
+            if root.kind == "video" && root.found && root.subtitles.length > 0: Line {
+                key: "Subtitles";
+                Drop { name: "Subtitles"; options: root.subtitles; current <=> root.subtitle-index; picked => { root.changed-choice("subtitle"); } }
+                Check { text: "Embed in video"; checked <=> root.embed; opacity: root.embed-enabled ? 1 : 0.4; }
+                Rectangle { horizontal-stretch: 1; }
+            }
+
+            if root.kind == "torrent": Rectangle {
+                height: 300px;
+                border-width: 1px;
+                border-color: Tk.border;
+                if root.rows.length == 0: Wrapped {
+                    x: 16px;
+                    width: parent.width - 32px;
+                    text: root.status;
+                    color: root.problem != "" ? Tk.red : Tk.muted;
+                    horizontal-alignment: center;
+                }
+                if root.rows.length > 0: VerticalLayout {
+                    padding: 1px;
+                    HorizontalLayout {
+                        height: 30px;
+                        padding-left: 36px;
+                        padding-right: 14px;
+                        spacing: 8px;
+                        VerticalLayout { alignment: center; Check { name: "Select all files"; checked: root.all-check == 1; mixed: root.all-check == 2; toggled => { root.tree("all", 0, 0); } } }
+                        Muted { text: "Name"; horizontal-stretch: 1; font-weight: 600; }
+                        Muted { width: 80px; text: "Size"; horizontal-alignment: right; font-weight: 600; }
+                        Muted { width: 100px; text: "Priority"; horizontal-alignment: right; font-weight: 600; }
+                    }
+                    Rectangle { height: 1px; background: Tk.border; }
+                    Scroller {
+                        vertical-stretch: 1;
+                        for row in root.rows: Rectangle {
+                            height: 33px;
+                            Rectangle { y: parent.height - 1px; height: 1px; background: Tk.border; }
+                            HorizontalLayout {
+                                padding-left: 10px + row.depth * 20px;
+                                padding-right: 6px;
+                                spacing: 8px;
+                                Rectangle {
+                                    width: 18px;
+                                    accessible-role: button;
+                                    accessible-label: row.folder ? "Open or close " + row.name : "";
+                                    accessible-action-default => { if row.folder { root.tree("open", row.key, 0); } }
+                                    if row.folder: Label { text: row.open ? "▾" : "▸"; color: Tk.muted; horizontal-alignment: center; overflow: TextOverflow.clip; }
+                                    TouchArea { clicked => { if row.folder { root.tree("open", row.key, 0); } } }
+                                }
+                                VerticalLayout { alignment: center; Check { name: row.name; checked: row.check == 1; mixed: row.check == 2; toggled => { root.tree("tick", row.key, 0); } } }
+                                VerticalLayout { alignment: center; Icon { source: row.folder ? @image-url("icons/folder.svg") : @image-url("icons/file.svg"); width: 13px; height: 13px; } }
+                                Label {
+                                    text: row.name;
+                                    font-size: 12px;
+                                    font-weight: 600;
+                                    horizontal-stretch: 1;
+                                    min-width: 0;
+                                    TouchArea { clicked => { if row.folder { root.tree("open", row.key, 0); } } }
+                                }
+                                Muted { width: 80px; text: row.size; horizontal-alignment: right; }
+                                VerticalLayout {
+                                    alignment: center;
+                                    Drop {
+                                        width: 108px;
+                                        bare: true;
+                                        name: "Priority of " + row.name;
+                                        options: root.levels;
+                                        current: row.level;
+                                        shown: row.priority;
+                                        list-width: 150px;
+                                        picked(i) => { root.tree("priority", row.key, i); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if root.kind == "torrent": Line { key: "Selected"; Label { text: root.selected; font-weight: 600; font-size: 12px; } Rectangle { horizontal-stretch: 1; } }
+
+            Line {
+                key: "Save to";
+                Label { text: root.folder; font-weight: 600; font-size: 12px; horizontal-stretch: 1; min-width: 0; }
+                Btn { text: "Change"; height: 26px; clicked => { root.browse(); } }
+            }
+            if root.kind == "file": Line {
+                key: "Mirrors";
+                Field { horizontal-stretch: 1; height: 26px; size: 12px; placeholder: "Optional: other links to the same file"; text <=> root.mirrors; }
+            }
+            if root.kind == "file" && root.mirrors-bad: Line { key: ""; Label { text: "Mirrors are http(s) links, separated by spaces or commas"; color: Tk.red; font-size: 12px; horizontal-stretch: 1; } }
+            if root.kind == "file": Line {
+                key: "SHA-256";
+                Field { horizontal-stretch: 1; height: 26px; size: 12px; placeholder: "Optional: paste it to check the file"; text <=> root.checksum; }
+            }
+            if root.kind == "file" && root.sum-bad: Line { key: ""; Label { text: "A SHA-256 is 64 letters and digits"; color: Tk.red; font-size: 12px; horizontal-stretch: 1; } }
+
+            if root.tools-needed: Rectangle {
+                height: tools.preferred-height;
+                border-width: 1px;
+                border-color: Tk.border2;
+                tools := VerticalLayout {
+                    padding: 14px;
+                    spacing: 8px;
+                    Label { text: root.tools-title; font-weight: 700; }
+                    Wrapped { text: root.tools-text; }
+                    Wrapped { text: "Saved to " + root.tools-dir; }
+                    if root.tools-note != "": Muted { text: root.tools-note; }
+                    HorizontalLayout {
+                        alignment: start;
+                        Btn { text: root.tools-busy ? "Downloading…" : "Download tools"; kind: "primary"; enabled: !root.tools-busy; clicked => { root.install-tools(); } }
+                    }
+                }
+            }
+            if root.problem != "" && (root.found || root.kind == "file"): Wrapped { text: root.problem; color: Tk.red; }
+            if root.duplicate != "": Wrapped { text: root.duplicate; color: Tk.amber; }
+
+            HorizontalLayout {
+                padding-top: 14px;
+                spacing: 8px;
+                if root.kind == "video" && root.found && !root.legacy: Btn {
+                    kind: "ghost";
+                    text: root.all-formats ? "▴ Fewer options" : "▾ All formats";
+                    clicked => { root.all-formats = !root.all-formats; root.changed-choice("more"); }
+                }
+                Btn { text: "Download later"; enabled: root.ready; clicked => { root.add(false); } }
+                Rectangle { horizontal-stretch: 1; }
+                Btn { text: "Cancel"; clicked => { root.dismiss(); } }
+                Btn { text: "Start download"; kind: "primary"; enabled: root.ready; clicked => { root.add(true); } }
+            }
+        }
+    }
+}

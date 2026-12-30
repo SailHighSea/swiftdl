@@ -1,0 +1,534 @@
+// The app's own controls, drawn like the current UI's.
+import { Look, Tk } from "theme.slint";
+
+export component Base inherits Window {
+    icon: @image-url("../../app/src-tauri/icons/32x32.png");
+    background: Tk.window-bg;
+    default-font-family: Tk.font;
+    default-font-size: 13px;
+}
+
+export component Label inherits Text {
+    color: Tk.text;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+export component Muted inherits Label {
+    color: Tk.muted;
+    font-size: 12px;
+}
+
+export component Wrapped inherits Text {
+    color: Tk.muted;
+    font-size: 12px;
+    wrap: word-wrap;
+}
+
+export component Icon inherits Image {
+    in property <color> tint: Tk.muted;
+    width: 16px;
+    height: 16px;
+    colorize: self.tint;
+}
+
+// Holding the title area moves a window that has no frame of its own.
+export component DragArea inherits TouchArea {
+    callback drag();
+    pointer-event(e) => {
+        if e.kind == PointerEventKind.down && e.button == PointerEventButton.left { self.drag(); }
+    }
+}
+
+// Lets Tab reach a control, and Space or Enter press it. The ring shows where
+// the keyboard is; the mouse doesn't move it. Put it last in the control.
+export component KeyFocus inherits FocusScope {
+    in property <color> ring: Tk.accent;
+    in property <length> round: Tk.radius;
+    callback press();
+    focus-on-click: false;
+    key-pressed(e) => {
+        if e.text == " " || e.text == Key.Return { root.press(); return accept; }
+        reject
+    }
+    Rectangle { border-width: root.has-focus ? 2px : 0px; border-color: root.ring; border-radius: root.round; }
+}
+
+export component Btn inherits Rectangle {
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+    in property <string> text;
+    in property <string> kind;
+    in property <bool> enabled: true;
+    in property <image> icon;
+    in property <bool> has-icon;
+    callback clicked();
+    min-width: row.preferred-width;
+    height: Tk.panelled ? 34px : 30px;
+    horizontal-stretch: 0;
+    opacity: root.enabled ? 1 : 0.4;
+    border-radius: Tk.radius;
+    background: root.kind == "primary" ? Tk.primary : root.kind == "danger" ? Tk.red
+        : root.kind == "ghost" ? (touch.has-hover && root.enabled ? Tk.hover : transparent)
+        : touch.has-hover && root.enabled ? Tk.btn-hover : Tk.btn;
+    property <color> ink: root.kind == "primary" ? Tk.on-primary : root.kind == "danger" ? (Tk.term ? Tk.on-accent : #ffffff)
+        : root.kind == "ghost" && !touch.has-hover ? Tk.muted : Tk.text;
+    touch := TouchArea { clicked => { if root.enabled { root.clicked(); } } }
+    row := HorizontalLayout {
+        alignment: center;
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 7px;
+        if root.has-icon: VerticalLayout { alignment: center; Icon { source: root.icon; tint: root.ink; width: 14px; height: 14px; } }
+        Label { text: root.text; color: root.ink; font-weight: 600; overflow: clip; }
+    }
+    KeyFocus {
+        enabled: root.enabled;
+        ring: root.kind == "primary" || root.kind == "danger" ? Tk.text : Tk.accent;
+        press => { root.clicked(); }
+    }
+}
+
+// A square button showing characters or an icon.
+export component SqBtn inherits Rectangle {
+    in property <string> name;
+    accessible-role: button;
+    accessible-label: root.name != "" ? root.name : root.text;
+    accessible-action-default => { root.clicked(); }
+    in property <string> text;
+    in property <image> icon;
+    in property <color> ink: Tk.muted;
+    in property <bool> bordered;
+    callback clicked();
+    width: 28px;
+    height: 28px;
+    border-radius: Tk.radius;
+    background: touch.has-hover ? Tk.hover : root.bordered ? Tk.panel : transparent;
+    border-width: root.bordered ? 1px : 0px;
+    border-color: Tk.border2;
+    touch := TouchArea { clicked => { root.clicked(); } }
+    if root.text != "": Label { text: root.text; color: root.ink; horizontal-alignment: center; font-size: 12px; overflow: clip; }
+    if root.text == "": Icon { source: root.icon; tint: touch.has-hover ? Tk.text : root.ink; }
+    KeyFocus { press => { root.clicked(); } }
+}
+
+export component Field inherits Rectangle {
+    border-radius: Tk.radius;
+    in-out property <string> text <=> input.text;
+    in property <string> placeholder;
+    in property <bool> password;
+    in property <bool> bare;
+    in property <bool> read-only;
+    in property <length> size: 13px;
+    in property <int> weight: 400;
+    callback edited();
+    callback accepted();
+    public function focus-it() { input.focus(); }
+    min-width: 60px;
+    height: 28px;
+    background: root.bare ? transparent : Tk.btn;
+    border-width: input.has-focus && !root.bare ? 1px : 0px;
+    border-color: Tk.accent;
+    clip: true;
+    if input.text == "": Label {
+        x: 9px;
+        width: parent.width - 18px;
+        text: root.placeholder;
+        color: Tk.faint;
+        font-size: root.size;
+    }
+    input := TextInput {
+            read-only: root.read-only;
+        x: 9px;
+        width: parent.width - 18px;
+        height: parent.height;
+        vertical-alignment: center;
+        single-line: true;
+        input-type: root.password ? InputType.password : InputType.text;
+        color: Tk.text;
+        font-size: root.size;
+        font-weight: root.weight;
+        selection-background-color: Tk.accent;
+        selection-foreground-color: Tk.on-accent;
+        edited => { root.edited(); }
+        accepted => { root.accepted(); }
+    }
+}
+
+export component Area inherits Rectangle {
+    border-radius: Tk.radius;
+    in-out property <string> text <=> input.text;
+    in property <string> placeholder;
+    callback edited();
+    height: 76px;
+    background: Tk.btn;
+    border-width: 1px;
+    border-color: input.has-focus ? Tk.accent : Tk.border2;
+    clip: true;
+    if input.text == "": Label { x: 9px; y: 8px; text: root.placeholder; color: Tk.faint; }
+    Flickable {
+        x: 9px;
+        y: 8px;
+        width: parent.width - 18px;
+        height: parent.height - 16px;
+        content-height: max(self.height, input.preferred-height);
+        input := TextInput {
+            width: parent.width;
+            height: parent.height;
+            single-line: false;
+            wrap: word-wrap;
+            vertical-alignment: top;
+            color: Tk.text;
+            edited => { root.edited(); }
+        }
+    }
+}
+
+export component Toggle inherits Rectangle {
+    in property <string> name;
+    accessible-role: switch;
+    accessible-label: root.name;
+    accessible-checkable: true;
+    accessible-checked: root.checked;
+    accessible-action-default => { root.checked = !root.checked; root.toggled(); }
+    in-out property <bool> checked;
+    callback toggled();
+    width: 34px;
+    height: 20px;
+    border-radius: Tk.term ? 0px : 10px;
+    background: root.checked ? Tk.accent : Tk.border2;
+    Rectangle {
+        x: root.checked ? 16px : 2px;
+        y: 2px;
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        background: Tk.knob;
+        animate x { duration: 150ms; easing: ease-out; }
+    }
+    TouchArea { clicked => { root.checked = !root.checked; root.toggled(); } }
+    KeyFocus { ring: Tk.text; round: root.border-radius; press => { root.checked = !root.checked; root.toggled(); } }
+}
+
+export component Check inherits Rectangle {
+    accessible-role: checkbox;
+    accessible-label: root.name != "" ? root.name : root.text;
+    accessible-checkable: true;
+    accessible-checked: root.checked;
+    accessible-action-default => { root.checked = !root.checked; root.toggled(); }
+    in property <string> text;
+    in property <string> name;
+    in-out property <bool> checked;
+    in property <bool> mixed;
+    callback toggled();
+    height: 24px;
+    horizontal-stretch: 0;
+    min-width: row.preferred-width;
+    row := HorizontalLayout {
+        spacing: 9px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 15px;
+                height: 15px;
+                border-radius: Tk.term ? 0px : 4px;
+                background: root.checked || root.mixed ? Tk.accent : Tk.btn;
+                border-width: 1px;
+                border-color: root.checked || root.mixed ? Tk.accent : Tk.border2;
+                if root.checked || root.mixed: Label { text: root.mixed ? "–" : "✓"; color: Tk.on-accent; horizontal-alignment: center; font-weight: 700; font-size: 11px; }
+            }
+        }
+        if root.text != "": Label { text: root.text; color: Tk.text2; }
+    }
+    TouchArea { clicked => { root.checked = !root.checked; root.toggled(); } }
+    KeyFocus { press => { root.checked = !root.checked; root.toggled(); } }
+}
+
+// Segmented choice: the chosen part is filled.
+export component Seg inherits Rectangle {
+    border-radius: Tk.radius;
+    in property <[string]> options;
+    in-out property <int> current;
+    in property <bool> fill: true;
+    callback picked(int);
+    height: 32px;
+    background: Tk.hover;
+    horizontal-stretch: root.fill ? 1 : 0;
+    // Where the chosen part is, for Panel's highlight that slides there.
+    property <length> chosen-x;
+    property <length> chosen-width;
+    if Tk.panelled: Rectangle {
+        x: root.chosen-x;
+        y: 2px;
+        width: root.chosen-width;
+        height: parent.height - 4px;
+        border-radius: Tk.radius - 2px;
+        background: Tk.thumb;
+        animate x, width { duration: 200ms; easing: ease-out; }
+    }
+    HorizontalLayout {
+        padding: 2px;
+        for option[i] in root.options: Rectangle {
+            horizontal-stretch: 1;
+            min-width: t.preferred-width + 14px;
+            accessible-role: button;
+            accessible-label: option;
+            accessible-action-default => { root.current = i; root.picked(i); }
+            border-radius: Tk.radius - (Tk.term ? 0px : 2px);
+            background: root.current == i && !Tk.panelled ? Tk.thumb : transparent;
+            property <bool> chosen: root.current == i;
+            property <length> at: self.x;
+            property <length> wide: self.width;
+            function report() {
+                if self.chosen {
+                    root.chosen-x = self.x + 2px;
+                    root.chosen-width = self.width;
+                }
+            }
+            init => { self.report(); }
+            changed chosen => { self.report(); }
+            changed at => { self.report(); }
+            changed wide => { self.report(); }
+            t := Label {
+                text: option;
+                horizontal-alignment: center;
+                font-size: 12px;
+                font-weight: 600;
+                color: root.current == i ? Tk.on-chosen : touch.has-hover ? Tk.text : Tk.muted;
+            }
+            touch := TouchArea { clicked => { root.current = i; root.picked(i); } }
+            KeyFocus { press => { root.current = i; root.picked(i); } }
+        }
+    }
+}
+
+export component Stepper inherits Rectangle {
+    border-radius: Tk.radius;
+    in-out property <int> value;
+    in property <int> minimum: 1;
+    in property <int> maximum: 32;
+    width: 90px;
+    height: 28px;
+    border-width: 1px;
+    border-color: Tk.border2;
+    HorizontalLayout {
+        SqBtn { text: "−"; clicked => { root.value = max(root.minimum, root.value - 1); } }
+        Label { text: root.value; horizontal-alignment: center; font-weight: 700; }
+        SqBtn { text: "+"; clicked => { root.value = min(root.maximum, root.value + 1); } }
+    }
+}
+
+// A bordered block of settings rows.
+export component Group inherits Rectangle {
+    border-radius: Tk.card;
+    border-width: 1px;
+    border-color: Tk.border;
+    VerticalLayout {
+        padding: 1px;
+        @children
+    }
+}
+
+// Title and explanation, with the control at the right.
+export component SetRow inherits Rectangle {
+    in property <string> title;
+    in property <string> about;
+    in property <bool> first;
+    min-height: 58px;
+    if !root.first: Rectangle { y: 0; height: 1px; background: Tk.border; }
+    HorizontalLayout {
+        padding: 10px;
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 16px;
+        VerticalLayout {
+            alignment: center;
+            spacing: 4px;
+            horizontal-stretch: 1;
+            Label { text: root.title; font-weight: 600; }
+            if root.about != "": Wrapped { text: root.about; }
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 0;
+            @children
+        }
+    }
+}
+
+// Title and explanation, with the control under them.
+export component SetCol inherits Rectangle {
+    in property <string> title;
+    in property <string> about;
+    in property <bool> first;
+    if !root.first: Rectangle { y: 0; height: 1px; background: Tk.border; }
+    VerticalLayout {
+        padding: 12px;
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 10px;
+        VerticalLayout {
+            spacing: 4px;
+            Label { text: root.title; font-weight: 600; }
+            if root.about != "": Wrapped { text: root.about; }
+        }
+        @children
+    }
+}
+
+// A scrolling column with a thin bar.
+export component Scroller inherits Rectangle {
+    in property <length> pad: 0px;
+    in property <length> gap: 0px;
+    public function top() { flick.content-y = 0; }
+    clip: true;
+    flick := Flickable {
+        width: parent.width;
+        height: parent.height;
+        content-height: max(self.height, inner.preferred-height);
+        inner := VerticalLayout {
+            width: flick.width;
+            alignment: start;
+            padding: root.pad;
+            spacing: root.gap;
+            @children
+        }
+    }
+    if flick.content-height > flick.height + 1px: Rectangle {
+        x: parent.width - 7px;
+        width: 4px;
+        y: -flick.content-y / flick.content-height * parent.height;
+        height: max(24px, flick.height / flick.content-height * parent.height);
+        background: Tk.border2;
+    }
+}
+
+// Minimize, maximize and close for a window without a frame.
+export component WinCtrls inherits HorizontalLayout {
+    in property <bool> can-maximize: true;
+    callback minimize();
+    callback maximize();
+    callback close();
+    horizontal-stretch: 0;
+    for kind[i] in root.can-maximize ? ["min", "max", "close"] : ["min", "close"]: Rectangle {
+        width: 32px;
+        height: 28px;
+        border-radius: Tk.radius;
+        background: !t.has-hover ? transparent : kind == "close" ? Tk.red : Tk.hover;
+        accessible-role: button;
+        accessible-label: kind == "min" ? "Minimize" : kind == "max" ? "Maximize" : "Close window";
+        accessible-action-default => {
+            if kind == "min" { root.minimize(); }
+            else if kind == "max" { root.maximize(); }
+            else { root.close(); }
+        }
+        t := TouchArea {
+            clicked => {
+                if kind == "min" { root.minimize(); }
+                else if kind == "max" { root.maximize(); }
+                else { root.close(); }
+            }
+        }
+        Path {
+            width: 10px;
+            height: 10px;
+            viewbox-width: 10;
+            viewbox-height: 10;
+            stroke: t.has-hover && kind == "close" ? Tk.on-accent : Tk.muted;
+            stroke-width: 1.2px;
+            commands: kind == "min" ? "M 1 5 L 9 5" : kind == "max" ? "M 1.5 1.5 L 8.5 1.5 L 8.5 8.5 L 1.5 8.5 Z" : "M 2 2 L 8 8 M 8 2 L 2 8";
+        }
+    }
+}
+
+// A question or message over the rest of the window.
+export component Shade inherits Rectangle {
+    background: Tk.shade;
+    TouchArea {}
+}
+
+export component Dialog inherits Rectangle {
+    border-radius: Tk.panelled ? 18px : Tk.card;
+    background: Tk.panel;
+    border-width: 1px;
+    border-color: Tk.border2;
+    drop-shadow-blur: 24px;
+    drop-shadow-color: Tk.shade;
+    TouchArea {}
+}
+
+// A choice from a list that drops down.
+export component Drop inherits Rectangle {
+    in property <[string]> options;
+    in-out property <int> current;
+    in property <string> name;
+    // Shown instead of the chosen option, right-aligned and quiet.
+    in property <string> shown;
+    in property <bool> enabled: true;
+    in property <bool> bare;
+    in property <length> list-width: max(180px, self.width);
+    callback picked(int);
+    height: 26px;
+    min-width: face.preferred-width;
+    horizontal-stretch: 0;
+    opacity: root.enabled ? 1 : 0.5;
+    border-radius: Tk.radius;
+    background: root.bare ? (touch.has-hover ? Tk.hover : transparent) : touch.has-hover ? Tk.btn-hover : Tk.btn;
+    accessible-role: combobox;
+    accessible-label: root.name;
+    accessible-value: root.current >= 0 && root.current < root.options.length ? root.options[root.current] : "";
+    accessible-action-default => { if root.enabled { list.show(); } }
+    accessible-expandable: true;
+    accessible-action-expand => { if root.enabled { list.show(); } }
+    face := HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 8px;
+        spacing: 7px;
+        Label {
+            text: root.shown != "" ? root.shown : root.current >= 0 && root.current < root.options.length ? root.options[root.current] : "";
+            font-weight: root.shown != "" ? 400 : 600;
+            font-size: root.shown != "" ? 12px : 13px;
+            color: root.shown != "" ? Tk.muted : Tk.text;
+            horizontal-alignment: root.shown != "" ? right : left;
+            horizontal-stretch: 1;
+            min-width: 0;
+        }
+        if root.shown == "" && Tk.term: Label { text: "▾"; color: Tk.muted; overflow: TextOverflow.clip; }
+        // The other themes' font has no such character here: draw it.
+        if root.shown == "" && !Tk.term: VerticalLayout {
+            alignment: center;
+            Icon { width: 12px; height: 12px; source: @image-url("icons/chevdown.svg"); tint: Tk.muted; }
+        }
+    }
+    touch := TouchArea { clicked => { if root.enabled { list.show(); } } }
+    KeyFocus { enabled: root.enabled; press => { list.show(); } }
+    list := PopupWindow {
+        x: 0;
+        y: root.height + 2px;
+        width: root.list-width;
+        height: min(root.options.length * 26px + 2px, 236px);
+        Rectangle {
+            background: Tk.elev;
+            border-radius: Tk.radius;
+            border-width: 1px;
+            border-color: Tk.border2;
+            VerticalLayout {
+                padding: 1px;
+                Scroller {
+                    for option[i] in root.options: Rectangle {
+                        height: 26px;
+                        background: root.current == i ? Tk.active : item.has-hover ? Tk.hover : transparent;
+                        accessible-role: button;
+                        accessible-label: option;
+                        accessible-action-default => { root.current = i; root.picked(i); list.close(); }
+                        Label { x: 10px; width: parent.width - 20px; text: option; }
+                        item := TouchArea { clicked => { root.current = i; root.picked(i); } }
+                        KeyFocus { press => { root.current = i; root.picked(i); list.close(); } }
+                    }
+                }
+            }
+        }
+    }
+}

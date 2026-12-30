@@ -134,7 +134,7 @@
 :root[data-retro] .seg { background: none; padding: 0; gap: 4px; }
 :root[data-retro] .seg button { height: 24px; font-weight: 400; }
 :root[data-retro] .seg button.on { box-shadow: var(--sunken); background: var(--panel); color: var(--text); font-weight: 700; }
-:root[data-retro] .theme-seg { display: grid; grid-template-columns: repeat(3, 1fr); }
+:root[data-retro] .looks button.on { background: var(--panel); box-shadow: inset 0 0 0 2px var(--accent); }
 
 /* inputs, groups, bars */
 :root[data-retro] :is(.stepper, .custom input, .comp-url) { background: var(--panel); box-shadow: var(--sunken); }
@@ -275,3 +275,19 @@
 .plog-map { display: flex; gap: 2px; height: 10px; margin-top: 8px; }
 .plog-map i { flex: 1 1 0; min-width: 2px; background: linear-gradient(90deg, var(--accent) var(--got), var(--track) var(--got)); }
 .plog-map i.done { background: var(--green); }
+
+/* Materials: a Windows backdrop shows through the main window. Menus and
+   dialogs stay opaque. --window tints the whole window, --pane the content card. */
+:root { --window: rgba(243, 243, 245, .7); --pane: rgba(255, 255, 255, .72); }
+:root[data-theme="dark"] { --window: rgba(9, 10, 12, .7); --pane: rgba(16, 17, 20, .6); }
+:root[data-term] { --window: rgba(244, 241, 234, .84); --pane: rgba(253, 252, 248, .75); }
+:root[data-term][data-theme="dark"] { --window: rgba(16, 17, 20, .82); --pane: rgba(21, 23, 27, .6); }
+/* Mica is a faint tint of the wallpaper, so less is painted over it. */
+:root[data-material^="mica"] { --window: rgba(243, 243, 245, .45); }
+:root[data-theme="dark"][data-material^="mica"] { --window: rgba(9, 10, 12, .4); }
+:root[data-term][data-material^="mica"] { --window: rgba(244, 241, 234, .6); }
+:root[data-term][data-theme="dark"][data-material^="mica"] { --window: rgba(16, 17, 20, .55); }
+:root[data-material]:not([data-material="solid"]) body { background: var(--window); }
+:root[data-material]:not([data-material="solid"]) :is(.main, .net) { background: var(--pane); }
+/* Rows scroll under the column names, so those blur what is behind them. */
+:root[data-material]:not([data-material="solid"]) .thead { background: var(--pane); backdrop-filter: blur(16px); }

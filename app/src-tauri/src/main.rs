@@ -1,26 +1,17 @@
 // Release builds are GUI apps: no console window.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod applog;
-mod autostart;
-mod browser;
+// The backend lives in swiftdl-core; named here so `crate::media` and the like
+// keep working in the modules of the app.
+use swiftdl_core::{
+    applog, autostart, browser, grabber, manager, mcp, media, native_host, phone, rpc,
+    settings, torrent, updater, updates,
+};
+
 mod commands;
-mod manager;
-mod media;
-mod native_host;
-mod settings;
-mod torrent;
-mod batch;
-mod debrid;
-mod extract;
-mod ftp;
-mod rpc;
-mod phone;
-mod mcp;
-mod grabber;
-mod metalink;
-mod stream;
-mod updater;
+mod host;
+mod mainwin;
+mod minitray;
 mod windows;
 
 use manager::DownloadManager;
@@ -29,13 +20,7 @@ use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager};
 
-pub fn show_main_window(app: &AppHandle) {
-    if let Some(w) = app.get_webview_window("main") {
-        let _ = w.unminimize();
-        let _ = w.show();
-        let _ = w.set_focus();
-    }
-}
+pub use mainwin::show as show_main_window;
 
 /// Sets the main window's interface size, in percent (80-160).
 pub fn main_zoom(app: &AppHandle, percent: u32) {
@@ -51,13 +36,15 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", "Open SwiftDL", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit SwiftDL", true, None::<&str>)?;
     let nolimit = tauri::menu::CheckMenuItem::with_id(app, "nolimit", "Ignore speed limit", true, false, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open, &nolimit, &PredefinedMenuItem::separator(app)?, &quit])?;
+    let windows_item = MenuItem::with_id(app, "windows", "Show download windows", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&open, &windows_item, &nolimit, &PredefinedMenuItem::separator(app)?, &quit])?;
     let mut tray = TrayIconBuilder::with_id("main").tooltip("SwiftDL").menu(&menu).show_menu_on_left_click(false);
     if let Some(icon) = app.default_window_icon() {
         tray = tray.icon(icon.clone());
     }
     tray.on_menu_event(|app, event| match event.id().as_ref() {
         "open" => show_main_window(app),
+        "windows" => windows::restore_all(app),
         "nolimit" => {
             app.state::<Arc<DownloadManager>>().toggle_limit();
         }
@@ -65,7 +52,8 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
             app.state::<Arc<DownloadManager>>().save();
             app.exit(0);
         }
-        _ => {}
+        // Also the menus of the minimized downloads' own icons.
+        other => minitray::on_menu(app, other),
     })
     .on_tray_icon_event(|tray, event| {
         if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
@@ -77,6 +65,8 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
 }
 
 fn main() {
+    // The backend spawns its work on Tauri's runtime.
+    swiftdl_core::rt::set(tauri::async_runtime::handle().inner().clone());
     let args: Vec<String> = std::env::args().collect();
     if native_host::is_native_host_launch(&args) {
         native_host::run();
@@ -117,7 +107,7 @@ fn main() {
             applog::line(&format!("SwiftDL {} starting on {} {}", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH));
             let data_dir = browser::data_dir();
             let downloads = app.path().download_dir().unwrap_or_else(|_| data_dir.join("Downloads"));
-            let mgr = DownloadManager::new(app.handle().clone(), data_dir.clone(), downloads)?;
+            let mgr = DownloadManager::new(Arc::new(host::TauriHost(app.handle().clone())), data_dir.clone(), downloads)?;
             applog::set_verbose(mgr.settings().debug_log);
             if let Err(e) = browser::register(&data_dir) {
                 applog::error(format!("browser integration not registered: {e:#}"));
@@ -133,10 +123,6 @@ fn main() {
                 let _ = autostart::set(true);
             }
             app.manage(mgr.clone());
-            if let Some(main) = app.get_webview_window("main") {
-                windows::polish(&main);
-            }
-            main_zoom(app.handle(), mgr.settings().ui_scale);
             let tray_ok = match build_tray(app.handle()) {
                 Ok(()) => true,
                 Err(e) => {
@@ -145,6 +131,7 @@ fn main() {
                 }
             };
             mgr.start_ticker();
+            updates::start(&mgr);
             rpc::start(&mgr);
             // Launched by the browser extension: show only the small
             // download window, like IDM. Started at sign-in: stay in the
@@ -164,11 +151,13 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             commands::get_state,
             commands::set_zoom,
+            commands::set_material,
             commands::phone_link,
             commands::connect_phone,
             commands::restart_app,
             commands::ai_setup,
             commands::probe_url,
+            commands::duplicate_note,
             commands::probe_media,
             commands::tools_status,
             commands::install_tools,
@@ -185,6 +174,7 @@ fn main() {
             commands::add_metalink,
             commands::download_next,
             commands::set_queue,
+            commands::set_options,
             commands::open_in_browser,
             commands::is_media_url,
             commands::is_torrent_url,
@@ -200,6 +190,7 @@ fn main() {
             commands::open_file,
             commands::open_folder,
             commands::set_settings,
+            commands::cancel_power,
             commands::set_skipped_update_version,
             commands::open_url,
             commands::extension_dir,
@@ -213,6 +204,11 @@ fn main() {
             commands::confirm_info,
             commands::forget_confirm,
             commands::show_main,
+            commands::show_item,
+            commands::fit_window,
+            commands::minimize_to_tray,
+            commands::take_reveal,
+            commands::get_updates,
             commands::check_update,
             commands::open_log_folder,
             commands::app_info,
@@ -222,16 +218,20 @@ fn main() {
             tauri::WindowEvent::CloseRequested { api, .. } if window.label() == "main" => {
                 let mgr = window.app_handle().state::<Arc<DownloadManager>>();
                 mgr.save();
-                if mgr.settings().close_to_tray {
-                    api.prevent_close();
-                    let _ = window.hide();
-                }
+                mainwin::closing(window, mgr.settings().close_to_tray, api);
             }
             _ => {}
         })
         .build(tauri::generate_context!())
         .expect("error while starting SwiftDL")
         .run(|_app, _event| {
+            // With the main window closed to the tray there may be no window
+            // left; that must not end the app. Quit passes an exit code.
+            if let tauri::RunEvent::ExitRequested { code: None, api, .. } = &_event
+                && mainwin::stays_in_tray()
+            {
+                api.prevent_exit();
+            }
             // macOS hands over magnet links and .torrent files as an event,
             // not as arguments.
             #[cfg(target_os = "macos")]

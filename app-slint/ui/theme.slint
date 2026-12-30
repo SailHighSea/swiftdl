@@ -1,0 +1,103 @@
+import { Palette } from "std-widgets.slint";
+
+// The mode from Settings, and what Windows shows behind the window. Each
+// window has its own copy.
+export global Look {
+    in property <bool> see-through;
+    in property <bool> mica;
+    in property <string> theme: "system";
+    // "terminal", "default" or "panel".
+    in property <string> name: "terminal";
+    // What the mode came out as, for the title bar and the backdrop.
+    out property <bool> dark: Palette.background.red + Palette.background.green + Palette.background.blue < 384;
+    public function apply() {
+        Palette.color-scheme = self.theme == "dark" ? ColorScheme.dark
+            : self.theme == "light" ? ColorScheme.light : ColorScheme.unknown;
+    }
+}
+
+// The tokens of the themes drawn here: Terminal (app/ui/src/themes.css),
+// Default (styles.css) and Panel (panel/styles.css). Every colour, font and
+// corner in the windows comes from here.
+export global Tk {
+    out property <bool> panelled: Look.name == "panel";
+    out property <bool> term: Look.name != "panel" && Look.name != "default";
+    out property <string> font: root.term ? "Cascadia Mono" : "Segoe UI";
+    // Corners: controls, and the cards that hold content. Terminal is square.
+    out property <length> radius: root.term ? 0px : root.panelled ? 10px : 7px;
+    out property <length> card: root.term ? 0px : root.panelled ? 14px : 12px;
+    out property <color> bg: root.term ? (Look.dark ? #101114 : #f4f1ea)
+        : (Look.dark ? #090a0c : #f3f3f5);
+    out property <color> panel: root.term ? (Look.dark ? #15171b : #fdfcf8)
+        : (Look.dark ? #101114 : #ffffff);
+    out property <color> elev: root.term ? (Look.dark ? #15171b : #fdfcf8)
+        : (root.panelled ? (Look.dark ? #17181c : #ffffff) : (Look.dark ? #16171b : #ffffff));
+    out property <color> group: root.term ? (Look.dark ? #191b20 : #f7f4ee)
+        : (Look.dark ? #15161a : #f8f8fa);
+    out property <color> text: root.term ? (Look.dark ? #e8e9ed : #1f1d18)
+        : (Look.dark ? #eef0f3 : #17171c);
+    out property <color> text2: root.term ? (Look.dark ? #c9ccd3 : #35322b)
+        : (Look.dark ? #c7cad1 : #3c3d45);
+    out property <color> muted: root.term ? (Look.dark ? #8b909b : #6b665a)
+        : (root.panelled ? (Look.dark ? #969aa5 : #63656f) : (Look.dark ? #8a8e98 : #6c6e78));
+    out property <color> faint: root.term ? (Look.dark ? #5c616b : #a9a393)
+        : (root.panelled ? (Look.dark ? #737782 : #8b8d97) : (Look.dark ? #5c6069 : #a2a4ad));
+    out property <color> border: root.term ? (Look.dark ? #2c3038 : #d9d3c5)
+        : (Look.dark ? rgba(255, 255, 255, 0.07) : rgba(15, 15, 25, 0.08));
+    out property <color> border2: root.term ? (Look.dark ? #3a3f47 : #c6bfae)
+        : (Look.dark ? rgba(255, 255, 255, 0.12) : rgba(15, 15, 25, 0.13));
+    out property <color> hover: root.term ? (Look.dark ? rgba(255, 255, 255, 0.04) : rgba(31, 29, 24, 0.05))
+        : (Look.dark ? rgba(255, 255, 255, 0.035) : rgba(15, 15, 25, 0.04));
+    out property <color> active: root.term ? (Look.dark ? rgba(255, 138, 31, 0.16) : rgba(168, 79, 0, 0.12))
+        : (root.panelled ? (Look.dark ? rgba(255, 255, 255, 0.075) : rgba(15, 15, 25, 0.065)) : (Look.dark ? rgba(255, 255, 255, 0.065) : rgba(15, 15, 25, 0.065)));
+    out property <color> accent: root.term ? (Look.dark ? #ff8a1f : #a84f00)
+        : (root.panelled ? (Look.dark ? #2a93ff : #007aff) : (Look.dark ? #0a84ff : #007aff));
+    out property <color> accent-soft: root.term ? (Look.dark ? rgba(255, 138, 31, 0.18) : rgba(168, 79, 0, 0.14))
+        : (Look.dark ? rgba(10, 132, 255, 0.16) : rgba(0, 122, 255, 0.1));
+    out property <color> on-accent: root.term ? (Look.dark ? #101114 : #ffffff)
+        : (Look.dark ? #ffffff : #ffffff);
+    out property <color> primary: root.term ? (Look.dark ? #ff8a1f : #a84f00)
+        : (Look.dark ? #eceef1 : #18181b);
+    out property <color> on-primary: root.term ? (Look.dark ? #101114 : #ffffff)
+        : (Look.dark ? #0e0f12 : #ffffff);
+    out property <color> btn: root.term ? (Look.dark ? rgba(255, 255, 255, 0.07) : rgba(31, 29, 24, 0.06))
+        : (root.panelled ? (Look.dark ? rgba(255, 255, 255, 0.075) : rgba(15, 15, 25, 0.055)) : (Look.dark ? rgba(255, 255, 255, 0.07) : rgba(15, 15, 25, 0.055)));
+    out property <color> btn-hover: root.term ? (Look.dark ? rgba(255, 255, 255, 0.11) : rgba(31, 29, 24, 0.11))
+        : (Look.dark ? rgba(255, 255, 255, 0.11) : rgba(15, 15, 25, 0.09));
+    out property <color> green: root.term ? (Look.dark ? #7fd88f : #1c6b33)
+        : (root.panelled ? (Look.dark ? #4cba87 : #23864f) : (Look.dark ? #3fa877 : #23864f));
+    out property <color> amber: root.term ? (Look.dark ? #e6c14a : #7a6200)
+        : (root.panelled ? (Look.dark ? #dfa748 : #96600a) : (Look.dark ? #d9a03e : #b9780c));
+    out property <color> red: root.term ? (Look.dark ? #ff6b63 : #b3261e)
+        : (root.panelled ? (Look.dark ? #ee7770 : #c23a35) : (Look.dark ? #e0605a : #cf4540));
+    out property <color> track: root.term ? (Look.dark ? #2c3038 : #e6e0d2)
+        : (root.panelled ? (Look.dark ? rgba(255, 255, 255, 0.1) : rgba(15, 15, 25, 0.09)) : (Look.dark ? rgba(255, 255, 255, 0.08) : rgba(15, 15, 25, 0.08)));
+    // The chosen item in the sidebar and in a segmented choice.
+    out property <color> chosen: root.term ? self.accent : self.active;
+    out property <color> on-chosen: root.term ? self.on-accent : self.text;
+    out property <color> thumb: root.term ? self.accent : (Look.dark ? #30323a : #ffffff);
+    out property <color> shade: Look.dark ? rgba(0, 0, 0, 0.55) : rgba(10, 10, 14, 0.32);
+    // Behind a backdrop the window and the content card are only tinted.
+    out property <color> window-bg: !Look.see-through ? self.bg
+        : Look.mica ? (root.term ? (Look.dark ? rgba(16, 17, 20, 0.55) : rgba(244, 241, 234, 0.6)) : (Look.dark ? rgba(9, 10, 12, 0.4) : rgba(243, 243, 245, 0.45)))
+        : (root.term ? (Look.dark ? rgba(16, 17, 20, 0.82) : rgba(244, 241, 234, 0.84)) : (Look.dark ? rgba(9, 10, 12, 0.7) : rgba(243, 243, 245, 0.7)));
+    out property <color> pane-bg: !Look.see-through ? self.panel
+        : root.term ? (Look.dark ? rgba(21, 23, 27, 0.6) : rgba(253, 252, 248, 0.75))
+        : (Look.dark ? rgba(16, 17, 20, 0.6) : rgba(255, 255, 255, 0.72));
+    out property <color> knob: #ffffff;
+    // The small pictures of each theme in Settings.
+    public pure function look-back(key: string) -> color {
+        return key == "default" || key == "panel" ? #101114 : key == "flat98" || key == "win98" ? #c0c0c0
+            : key == "system7" ? #ffffff : key == "platinum" ? #dddddd : key == "cde" ? #aeb2c3 : #ededeb;
+    }
+    public pure function look-ink(key: string) -> color {
+        return key == "default" || key == "panel" ? #0a84ff : key == "flat98" || key == "win98" ? #000080
+            : key == "system7" ? #000000 : key == "platinum" ? #5a69ad : key == "cde" ? #5360a0 : #4a90d9;
+    }
+    // Categories keep their colour in both modes.
+    public pure function category(name: string) -> color {
+        return name == "Video" ? #8b5cf6 : name == "Music" ? #ec4899 : name == "Programs" ? #3b82f6
+            : name == "Compressed" ? #f59e0b : name == "Torrents" ? #14b8a6 : name == "Documents" ? #10b981
+            : name == "Images" ? #f97316 : #8b8f98;
+    }
+}

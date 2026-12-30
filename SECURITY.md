@@ -21,6 +21,6 @@ Security fixes go into the latest release.
 
 - The browser extension talks to the app only through native messaging, and
   the app accepts messages only from the extension IDs listed in
-  `app/src-tauri/src/browser.rs`.
+  `crates/core/src/browser.rs`.
 - Cookies captured for a download are stored with that download so it can
   resume, and are cleared when it completes.

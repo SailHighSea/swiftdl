@@ -465,8 +465,6 @@ code { font: 11.5px ui-monospace, "Cascadia Mono", "SF Mono", Consolas, monospac
 .seg { display: flex; padding: 2px; border-radius: 8px; background: var(--hover); }
 .seg button { flex: 1; height: 28px; border-radius: 6px; font-size: 12.5px; font-weight: 500; color: var(--muted); white-space: nowrap; }
 .seg button:hover { color: var(--text); }
-.theme-seg { flex-wrap: wrap; gap: 6px; padding: 0; background: none; }
-.theme-seg button { flex: 1 1 30%; box-shadow: inset 0 0 0 1px var(--border-2); }
 .sort-seg { flex: none; }
 .sort-seg button { flex: none; padding: 0 7px; }
 .missing-btn { flex: none; white-space: nowrap; }
@@ -474,6 +472,7 @@ code { font: 11.5px ui-monospace, "Cascadia Mono", "SF Mono", Consolas, monospac
 .seg button.on { background: var(--panel); color: var(--text); box-shadow: 0 0 0 1px var(--border), 0 1px 2px rgba(0, 0, 0, .08); }
 :root[data-theme="dark"] .seg button.on { background: var(--active); box-shadow: 0 0 0 1px var(--border); }
 .seg button:disabled { color: var(--muted); opacity: .55; cursor: default; }
+.seg button.on:disabled { background: none; box-shadow: none; }
 .custom { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--muted); }
 .custom input { width: 90px; height: 28px; padding: 0 9px; border: 0; border-radius: 7px; box-shadow: inset 0 0 0 1px var(--border-2); background: none; outline: none; font-weight: 550; user-select: text; }
 .custom input:focus { box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 3px var(--accent-soft); }
@@ -656,3 +655,7 @@ code { font: 11.5px ui-monospace, "Cascadia Mono", "SF Mono", Consolas, monospac
 .props .queue-select { max-width: 100%; height: 24px; padding: 0 6px; font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--border-2); border-radius: 5px; }
 .props .queue-select option { background: var(--panel); color: var(--text); }
 .props .copy:focus-visible { opacity: 1; }
+
+/* Shown before adding a link that is already in the list. */
+.dup-note { color: var(--amber); font-size: 12px; margin: 6px 0; overflow-wrap: anywhere; }
+.dup-note[hidden] { display: none; }

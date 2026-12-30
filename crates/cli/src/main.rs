@@ -28,6 +28,10 @@ struct Args {
     #[arg(short = 'H', long = "header")]
     headers: Vec<String>,
 
+    /// Another address of the same file; connections are shared out (repeatable)
+    #[arg(short, long = "mirror", value_name = "URL")]
+    mirrors: Vec<String>,
+
     /// Speed limit in KiB/s (0 = unlimited)
     #[arg(short, long, default_value_t = 0)]
     limit: u64,
@@ -105,9 +109,10 @@ async fn run(args: Args) -> Result<Option<PathBuf>> {
     }
 
     let req = Request {
-        mirrors: vec![],
+        mirrors: args.mirrors,
         url: args.url,
         dest: dest.clone(),
+        max_request: None,
         connections: args.connections as usize,
         headers,
         restart: args.restart,

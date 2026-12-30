@@ -1,0 +1,68 @@
+/* The small card for one download: New download, progress, complete.
+   The native window is transparent; #root draws the whole card (rounded,
+   with its shadow) inside a 16px margin, so there is no system frame. */
+
+html, body.dlw { background: transparent; }
+body.dlw { overflow: hidden; --win-edge: rgba(15, 15, 25, .12); }
+:root[data-theme="dark"] body.dlw { --win-edge: rgba(255, 255, 255, .12); }
+#root {
+  position: absolute; right: 16px; bottom: 16px; width: min(400px, calc(100vw - 32px)); overflow: hidden;
+  border-radius: 18px; background: var(--elev); opacity: 0;
+  /* Every layer must stay inside the 16px margin: a shadow that reaches past
+     the window edge is cut off there and shows as a faint box. Bottom reach
+     is offset + blur + spread: 1 + 3 = 4 and 6 + 14 - 4 = 16. */
+  box-shadow: 0 0 0 1px var(--win-edge), 0 1px 3px rgba(0, 0, 0, .18), 0 6px 14px -4px rgba(0, 0, 0, .32);
+}
+#root.ready { opacity: 1; animation: card .32s var(--spring); transition: height var(--t) var(--spring); }
+@keyframes card { from { opacity: 0; transform: translateY(12px); } }
+#view { overflow-y: auto; padding: 12px; }
+.swap { animation: lift .3s var(--spring); }
+@keyframes lift { from { opacity: .35; transform: translateY(8px); } }
+
+.card-top strong { flex: 1; min-width: 0; font-size: 15.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gone { padding: 14px 4px 8px; }
+#view p.err { margin: 10px 4px 0; color: var(--red); font-size: 12.5px; overflow-wrap: anywhere; user-select: text; }
+.fbody .spinner { display: inline-block; width: 11px; height: 11px; margin-right: 6px; vertical-align: -1px; }
+/* A long folder keeps its end, which is the part that matters. */
+.val.path { direction: rtl; text-align: left; }
+/* The card's own height glides, so what unfolds is simply there. */
+.dlw .unfold { transition: opacity .3s; }
+.two { display: flex; gap: 8px; margin-top: 12px; }
+.two .btn { flex: 1; height: 38px; border-radius: 12px; }
+
+/* progress */
+.filebox.tall { display: block; }
+.who { display: flex; align-items: center; gap: 12px; }
+.filebox .strip { height: 12px; margin: 12px 0 0; }
+.stop { height: 30px; margin: 6px 0 0 -2px; padding: 0 9px; border-radius: 9px; font-size: 12.5px; }
+.stop.armed, .stop.armed:hover:enabled { background: var(--red); color: #fff; }
+:root[data-theme="dark"] .stop.armed { color: #1b0d0c; }
+.cscroll { max-height: 150px; overflow-y: auto; margin-top: 4px; }
+.ctable { width: 100%; border-collapse: collapse; font-size: 12px; }
+.ctable th { text-align: left; font-weight: 500; color: var(--muted); padding: 0 8px 6px 0; }
+.ctable td { padding: 3px 8px 3px 0; color: var(--text-2); white-space: nowrap; }
+.ctable td:first-child, .ctable th:first-child { width: 40px; color: var(--muted); }
+.ctable tr.done td { color: var(--muted); }
+
+/* complete: the parts join into one green bar */
+.strip.whole { gap: 0; height: 6px; border-radius: 4px; background: var(--green); animation: join .45s var(--spring) both, seal .2s .4s both; }
+.strip.whole i { border-radius: 0; }
+.strip.whole i:first-child { border-radius: 4px 0 0 4px; }
+.strip.whole i:last-child { border-radius: 0 4px 4px 0; }
+.strip.whole i:only-child { border-radius: 4px; }
+.strip.whole i::before { background: var(--green); animation: green .5s ease-out both; }
+@keyframes join { from { gap: 3px; height: 12px; } }
+/* Then one solid bar, or a scaled screen shows hairlines where the parts meet. */
+@keyframes seal { from { background: transparent; } }
+@keyframes green { from { background: var(--accent); } }
+.stats { display: flex; margin: 12px 4px 0; }
+.stats span { flex: 1; min-width: 0; font-weight: 550; }
+.stats small { display: block; color: var(--muted); font-size: 12px; font-weight: 450; }
+
+/* torrent files */
+.t-files { margin-top: 10px; max-height: 210px; overflow-y: auto; border-radius: 13px; box-shadow: inset 0 0 0 1px var(--border); padding: 4px; }
+.t-file { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 7px 8px; border-radius: 9px; font-size: 13px; cursor: default; }
+.t-file:hover { background: var(--hover); }
+.t-file span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.t-file input { accent-color: var(--accent); margin: 0; }
+.t-allrow { font-weight: 550; }
